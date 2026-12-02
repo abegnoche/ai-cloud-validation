@@ -407,8 +407,7 @@ class TestResourceStateReportedCheck:
         assert result["passed"] is False
         assert "expected 'i-abc123'" in result["error"]
 
-    def test_fails_without_expected_id(self) -> None:
-        """Without the requested ID there is nothing to compare against."""
-        result = self._run(expected_id="")
-        assert result["passed"] is False
-        assert "No 'expected_id'" in result["error"]
+    def test_skips_without_expected_id(self) -> None:
+        """Without a requested ID (e.g. NICo site inventory only) there is nothing to compare against."""
+        with pytest.raises(pytest.skip.Exception, match="No 'expected_id'"):
+            self._run(expected_id="")

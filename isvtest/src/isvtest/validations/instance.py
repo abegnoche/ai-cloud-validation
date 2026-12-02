@@ -20,6 +20,8 @@ Validations for EC2 instances, virtual machines, and compute resources.
 
 from typing import ClassVar
 
+import pytest
+
 from isvtest.core.validation import BaseValidation, check_required_tests
 
 SERIAL_CONSOLE_RETENTION_DAYS_REQUIRED = 30
@@ -336,7 +338,7 @@ class ResourceStateReportedCheck(BaseValidation):
 
     Config:
         step_output: Output of a step that queried the resource from the platform API
-        expected_id: ID of the requested resource (via Jinja2 template)
+        expected_id: ID of the requested resource (via Jinja2 template); skips when empty
         recognized_states: Accepted state names (default: RECOGNIZED_RESOURCE_STATES)
 
     Step output:
@@ -352,8 +354,7 @@ class ResourceStateReportedCheck(BaseValidation):
         recognized_states = self.config.get("recognized_states", RECOGNIZED_RESOURCE_STATES)
 
         if not expected_id:
-            self.set_failed("No 'expected_id' configured - cannot verify the queried resource")
-            return
+            pytest.skip("No 'expected_id' configured - no requested resource to verify")
 
         if (
             not isinstance(recognized_states, list | tuple)
