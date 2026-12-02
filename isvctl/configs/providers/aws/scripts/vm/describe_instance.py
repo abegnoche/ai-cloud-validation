@@ -81,6 +81,7 @@ def main() -> int:
         instances = ec2.describe_instances(InstanceIds=[args.instance_id])
         instance = instances["Reservations"][0]["Instances"][0]
 
+        result["instance_id"] = instance["InstanceId"]
         result["state"] = instance["State"]["Name"]
         result["instance_type"] = instance.get("InstanceType")
         result["public_ip"] = instance.get("PublicIpAddress")

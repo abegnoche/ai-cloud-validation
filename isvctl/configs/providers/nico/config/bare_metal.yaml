@@ -654,6 +654,10 @@ tests:
       checks:
         BmHostListedCheck:
           target_instance: "{{instance_id}}"
+    instance_info:
+      checks:
+        BmHostStateRecognizedCheck:
+          expected_id: "{{instance_id}}"
 
   # Adding describe_instance enables all suite checks anchored to that step.
   # Keep SSH, host GPU, interconnect, and workload checks out until their

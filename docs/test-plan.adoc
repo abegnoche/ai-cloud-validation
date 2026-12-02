@@ -331,7 +331,7 @@ a|
 | pending
 |
 
-.151+| Infrastructure and Data Services
+.152+| Infrastructure and Data Services
 .9+| Control Plane accessible
 .9+| Control plane can be accessed
 .9+|
@@ -1057,9 +1057,9 @@ a|
 | pending
 |
 
-.29+| Compute Service: VMaaS
-.5+| Supports the basic lifecycle of VM nodes
-.5+|
+.30+| Compute Service: VMaaS
+.6+| Supports the basic lifecycle of VM nodes
+.6+|
 | [[CNP01-09]]CNP01-09
 | CNP01
 | https://github.com/dsx-ai-factory/ai-cloud-validation/issues/42[#42]
@@ -1088,6 +1088,21 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/51[#51]
 |
 | Get info about a specific VM node, including if it is ready for use
 | published
+|
+
+| [[CNP04-01]]CNP04-01
+| CNP04
+| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/710[#710]
+| bare_metal, offtake, vm
+| tenant
+| Recognized states default to the requirement's examples (provisioning, running, degraded, maintenance_required, stopping, stopped, terminating, terminated); providers may override recognized_states.
+| P1
+a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/710[#710]
+|
+|
+|
+| Verify an API query for a requested VM or BM node returns that node's ID and a recognized resource state
+| pending
 |
 
 | [[CNP01-11]]CNP01-11

@@ -22,8 +22,10 @@ from typing import Any
 import pytest
 
 from isvtest.validations.instance import (
+    RECOGNIZED_RESOURCE_STATES,
     SERIAL_CONSOLE_RETENTION_DAYS_REQUIRED,
     InstanceRebootCheck,
+    ResourceStateReportedCheck,
     SerialConsoleRetentionCheck,
     VmComponentKeyAccessCheck,
     VmLaunchedWithSpecifiedKeyCheck,
@@ -359,3 +361,54 @@ class TestSerialConsoleRetentionCheck:
         result = v.execute()
         assert result["passed"] is False
         assert "No 'retention_evidence'" in result["error"]
+
+
+class TestResourceStateReportedCheck:
+    """Tests for CNP04 recognized resource state reporting."""
+
+    @staticmethod
+    def _run(state: Any = "running", instance_id: Any = "i-abc123", **config: Any) -> dict[str, Any]:
+        """Run the check against a describe output for the requested i-abc123."""
+        v = ResourceStateReportedCheck(
+            config={"step_output": {"instance_id": instance_id, "state": state}, "expected_id": "i-abc123", **config}
+        )
+        return v.execute()
+
+    @pytest.mark.parametrize("state", RECOGNIZED_RESOURCE_STATES)
+    def test_passes_for_each_default_state(self, state: str) -> None:
+        """Every state named by the requirement is recognized by default."""
+        result = self._run(state)
+        assert result["passed"] is True
+        assert state in result["output"]
+
+    @pytest.mark.parametrize("state", ["", None, "pending", "Running", "unknown", ["running"]])
+    def test_fails_for_unrecognized_state(self, state: Any) -> None:
+        """Missing, native-but-unlisted, or differently cased states are not recognized."""
+        result = self._run(state)
+        assert result["passed"] is False
+        assert "unrecognized state" in result["error"]
+
+    def test_provider_may_override_recognized_states(self) -> None:
+        """A provider can declare its own state vocabulary."""
+        assert self._run("pending", recognized_states=["pending", "running"])["passed"] is True
+        assert self._run("provisioning", recognized_states=["pending", "running"])["passed"] is False
+
+    @pytest.mark.parametrize("states", [[], "running", [""], ["running", " "], [1]])
+    def test_fails_for_invalid_recognized_states(self, states: Any) -> None:
+        """An empty or malformed vocabulary is a configuration failure."""
+        result = self._run(recognized_states=states)
+        assert result["passed"] is False
+        assert "recognized_states" in result["error"]
+
+    @pytest.mark.parametrize("instance_id", ["i-other", "", None])
+    def test_fails_when_api_returns_another_resource(self, instance_id: Any) -> None:
+        """The state must belong to the resource that was requested."""
+        result = self._run(instance_id=instance_id)
+        assert result["passed"] is False
+        assert "expected 'i-abc123'" in result["error"]
+
+    def test_fails_without_expected_id(self) -> None:
+        """Without the requested ID there is nothing to compare against."""
+        result = self._run(expected_id="")
+        assert result["passed"] is False
+        assert "No 'expected_id'" in result["error"]

@@ -153,6 +153,13 @@ tests:
           description: "Check the platform reports the VM as running when described"
           compose:
             - InstanceStateCheck
+        VmStateRecognizedCheck:
+          test_id: "CNP04-01"
+          labels: ["bare_metal", "offtake", "vm"]
+          expected_id: "{{steps.launch_instance.instance_id}}"
+          description: "Check the platform API reports a recognized state for the requested VM"
+          compose:
+            - ResourceStateReportedCheck
 
     ssh:
       step: describe_instance

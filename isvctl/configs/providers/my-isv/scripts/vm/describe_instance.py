@@ -78,6 +78,7 @@ def main() -> int:
     # ║    client = MyCloudClient(region=args.region)                    ║
     # ║    info = client.describe_instance(args.instance_id)             ║
     # ║                                                                  ║
+    # ║    result["instance_id"] = info.id             # from the API    ║
     # ║    result["state"] = info.state                # "running"       ║
     # ║    result["public_ip"] = info.public_ip        # for SSH         ║
     # ║    result["success"] = True                                      ║
