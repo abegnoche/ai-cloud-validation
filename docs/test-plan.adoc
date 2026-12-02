@@ -5282,8 +5282,8 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/366[#366]
 | approved
 |
 
-.28+| Security & Identity
-.15+| Network Security
+.29+| Security & Identity
+.16+| Network Security
 .4+| BMC Security
 .4+|
 | [[SEC12-01]]SEC12-01
@@ -5363,8 +5363,8 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/309[#309]
 | pending
 |
 
-.4+| Edge Security
-.4+|
+.5+| Edge Security
+.5+|
 | [[SEC14-01]]SEC14-01
 | SEC14
 | https://github.com/dsx-ai-factory/ai-cloud-validation/issues/311[#311]
@@ -5422,6 +5422,21 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/713[#713]
 |
 |
 | Verify every provider-to-NVIDIA POP interconnect link is up with link protection (MACsec) operationally active, on the configured endpoints, with fresh evidence
+| pending
+|
+
+| [[SEC18-02]]SEC18-02
+| SEC18
+| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/714[#714]
+| offtake, network, security
+| operator
+| Disruptive: the provider removes protection on each link during the test.
+| P1
+a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/714[#714]
+|
+|
+|
+| Verify each provider-to-NVIDIA POP interconnect link blocks traffic while link protection is lost and the link stays up, and carries traffic again once protection is restored
 | pending
 |
 

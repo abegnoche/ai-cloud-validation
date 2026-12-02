@@ -412,6 +412,7 @@ Validations use `sinfo`/`srun` directly: partitions, GPU allocation, job schedul
 | `mutual_tls_test` | test | `shared/security/mutual_tls_test.py` | SEC13-01: mTLS (or equivalent) for north-south and east-west traffic |
 | `insecure_protocols_test` | test | `shared/security/insecure_protocols_test.py` | SEC13-02: insecure protocols (HTTP, SSLv3, TLSv1) disabled |
 | `interconnect_protection` | test | `providers/my-isv/scripts/security/interconnect_protection_test.py` | SEC18-01: links to the NVIDIA POP are up with MACsec active |
+| `interconnect_fail_closed` | test | `providers/my-isv/scripts/security/interconnect_fail_closed_test.py` | SEC18-02: traffic is blocked while link protection is lost, restored after |
 | `mfa_enforcement` | test | `providers/my-isv/scripts/security/mfa_enforcement_test.py` | Administrative UI, CLI, and API access require MFA |
 | `cert_rotation_test` | test | `providers/my-isv/scripts/security/cert_rotation_test.py` | SEC09-01: TLS certificate rotation cycle or auto-renewal |
 | `kms_encryption_options_test` | test | `providers/my-isv/scripts/security/kms_encryption_options_test.py` | SEC09-02: Provider-managed and customer-managed KMS options |

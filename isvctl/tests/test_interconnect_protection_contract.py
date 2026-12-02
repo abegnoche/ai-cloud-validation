@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Verify the SEC18-01 suite, provider template, and validator agree."""
+"""Verify the SEC18 suite, provider templates, and validators agree."""
 
 import json
 import os
@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from isvtest.validations.network import InterconnectProtectionCheck
+from isvtest.validations.network import InterconnectProtectionCheck, InterconnectProtectionFailClosedCheck
 
 from isvctl.config.merger import merge_yaml_files
 
@@ -30,18 +30,30 @@ ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / "isvctl/configs/providers/my-isv"
 
 
+@pytest.mark.parametrize(
+    "group,check_cls,test_id,script",
+    [
+        ("interconnect_protection", InterconnectProtectionCheck, "SEC18-01", "interconnect_protection_test.py"),
+        (
+            "interconnect_fail_closed",
+            InterconnectProtectionFailClosedCheck,
+            "SEC18-02",
+            "interconnect_fail_closed_test.py",
+        ),
+    ],
+)
 @pytest.mark.parametrize("demo", [True, False])
-def test_provider_template_contract(demo: bool) -> None:
+def test_provider_template_contract(demo: bool, group: str, check_cls: type, test_id: str, script: str) -> None:
     """Demo emits complete evidence; normal execution cannot manufacture a pass."""
     config = merge_yaml_files([str(PROVIDER / "config/security.yaml")])
-    wiring = config["tests"]["validations"]["interconnect_protection"]["checks"]["InterconnectProtectionCheck"]
-    assert wiring["test_id"] == "SEC18-01"
+    wiring = config["tests"]["validations"][group]["checks"][check_cls.__name__]
+    assert wiring["test_id"] == test_id
     steps = config["commands"]["security"]["steps"]
     step = next(item for item in steps if item["name"] == wiring["step"])
-    assert step["command"] == "python ../scripts/security/interconnect_protection_test.py"
+    assert step["command"] == f"python ../scripts/security/{script}"
     env = {**os.environ, "ISVCTL_DEMO_MODE": "1" if demo else "0"}
     result = subprocess.run(
-        [sys.executable, str(PROVIDER / "scripts/security/interconnect_protection_test.py")],
+        [sys.executable, str(PROVIDER / "scripts/security" / script)],
         env=env,
         capture_output=True,
         text=True,
@@ -49,7 +61,7 @@ def test_provider_template_contract(demo: bool) -> None:
         check=False,
     )
     output = json.loads(result.stdout)
-    check = InterconnectProtectionCheck(config={**wiring, "step_output": output})
+    check = check_cls(config={**wiring, "step_output": output})
     check.run()
     assert check.passed is demo
     assert result.returncode == (0 if demo else 1)

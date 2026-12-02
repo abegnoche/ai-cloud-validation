@@ -116,6 +116,18 @@ tests:
           required_links: {}
           max_evidence_age_s: 3600
 
+    interconnect_fail_closed:
+      checks:
+        # Disruptive: the provider step drops link protection while the link stays up.
+        InterconnectProtectionFailClosedCheck:
+          test_id: "SEC18-02"
+          labels: ["offtake", "network", "security"]
+          requires: []
+          step: interconnect_fail_closed
+          # Providers must enumerate every link to the NVIDIA POP with its endpoints.
+          required_links: {}
+          max_evidence_age_s: 3600
+
     mfa_enforcement:
       checks:
         MfaEnforcedCheck:

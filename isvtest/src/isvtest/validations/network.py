@@ -392,13 +392,15 @@ class InterconnectProtectionCheck(BaseValidation):
     ``observed_at`` no older than ``max_evidence_age_s`` (default 3600).
 
     Every required link must be present, and additional reported links are
-    checked too. Behavior when protection is lost is out of scope.
+    checked too. Behavior when protection is lost is checked by
+    ``InterconnectProtectionFailClosedCheck``.
     """
 
     description: ClassVar[str] = "Check provider-to-NVIDIA interconnect links are up with link protection active"
 
     _ENDPOINT_FIELDS: ClassVar[tuple[str, ...]] = ("local_endpoint", "remote_endpoint")
     _MAX_CLOCK_SKEW_S: ClassVar[int] = 300
+    _LINK_OK: ClassVar[str] = "up with protection active"
 
     def run(self) -> None:
         """Require fresh, observed protection evidence for every configured link."""
@@ -434,13 +436,13 @@ class InterconnectProtectionCheck(BaseValidation):
         failures = 0
         for name in dict.fromkeys([*required, *links]):
             reason = self._link_failure(links.get(name), required.get(name), now, max_age)
-            self.report_subtest(name, passed=reason is None, message=f"{name}: {reason or 'up with protection active'}")
+            self.report_subtest(name, passed=reason is None, message=f"{name}: {reason or self._LINK_OK}")
             failures += reason is not None
 
         if failures:
             self.set_failed(f"Interconnect protection unproven for {failures} link(s)")
         else:
-            self.set_passed(f"All {len(links)} interconnect links are up with link protection active")
+            self.set_passed(f"All {len(links)} interconnect links verified: {self._LINK_OK}")
 
     @staticmethod
     def _link_id(name: Any) -> bool:
@@ -457,6 +459,24 @@ class InterconnectProtectionCheck(BaseValidation):
     @classmethod
     def _link_failure(cls, record: Any, expected: dict[str, Any] | None, now: datetime, max_age: int) -> str | None:
         """Explain absent, mismatched, unprotected, or stale link evidence."""
+        reason = cls._identity_failure(record, expected)
+        if reason:
+            return reason
+        if record.get("link_up") is not True:
+            return "link is not up"
+        if record.get("protection_active") is not True:
+            return "link protection is not active"
+        evidence = record.get("protection_evidence")
+        if not isinstance(evidence, str) or not evidence.strip():
+            return "missing observed protection evidence"
+        observed = cls._timestamp(record.get("observed_at"))
+        if observed is None:
+            return "observed_at must be a timezone-aware ISO-8601 timestamp"
+        return cls._freshness_failure(observed, now, max_age)
+
+    @classmethod
+    def _identity_failure(cls, record: Any, expected: dict[str, Any] | None) -> str | None:
+        """Explain an absent, failed, or mismatched link record."""
         if not isinstance(record, dict):
             return "missing or invalid link record"
         if record.get("skipped") or record.get("error"):
@@ -465,26 +485,82 @@ class InterconnectProtectionCheck(BaseValidation):
             return "missing local_endpoint or remote_endpoint"
         if expected is not None and any(record[field] != expected[field] for field in cls._ENDPOINT_FIELDS):
             return "endpoints do not match the configured link"
-        if record.get("link_up") is not True:
-            return "link is not up"
-        if record.get("protection_active") is not True:
-            return "link protection is not active"
-        evidence = record.get("protection_evidence")
-        if not isinstance(evidence, str) or not evidence.strip():
-            return "missing observed protection evidence"
-        observed_at = record.get("observed_at")
+        return None
+
+    @staticmethod
+    def _timestamp(value: Any) -> datetime | None:
+        """Parse a timezone-aware ISO-8601 timestamp, or return None."""
         try:
-            observed = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except (AttributeError, ValueError):
-            return "observed_at must be an ISO-8601 timestamp"
-        if observed.tzinfo is None:
-            return "observed_at must include a timezone"
+            return None
+        return parsed if parsed.tzinfo is not None else None
+
+    @classmethod
+    def _freshness_failure(cls, observed: datetime, now: datetime, max_age: int) -> str | None:
+        """Explain evidence that is too old or implausibly in the future."""
         age = (now - observed).total_seconds()
         if age > max_age:
             return f"evidence is {int(age)}s old (max {max_age}s)"
         if age < -cls._MAX_CLOCK_SKEW_S:
             return "observed_at is in the future"
         return None
+
+
+class InterconnectProtectionFailClosedCheck(InterconnectProtectionCheck):
+    """Verify interconnect links stop carrying traffic when link protection is lost (SEC18).
+
+    Takes the same ``required_links`` and ``max_evidence_age_s`` config as
+    ``InterconnectProtectionCheck``. Each ``links`` record must report the
+    configured endpoints and a ``phases`` mapping observed in this order, each
+    with ``link_up``, ``protection_active``, ``traffic_passed``, and a
+    timezone-aware ``observed_at``:
+
+    - ``protected``: link up, protection active, traffic passed
+    - ``protection_lost``: link still up, protection inactive, traffic blocked
+    - ``restored``: link up, protection active, traffic passed
+
+    The ``restored`` observation must be no older than ``max_evidence_age_s``.
+    """
+
+    description: ClassVar[str] = (
+        "Check provider-to-NVIDIA interconnect links block traffic while link protection is lost"
+    )
+
+    _LINK_OK: ClassVar[str] = "traffic blocked while protection was lost, restored after"
+    _PHASES: ClassVar[tuple[tuple[str, bool, bool], ...]] = (
+        ("protected", True, True),
+        ("protection_lost", False, False),
+        ("restored", True, True),
+    )
+
+    @classmethod
+    def _link_failure(cls, record: Any, expected: dict[str, Any] | None, now: datetime, max_age: int) -> str | None:
+        """Explain absent, out-of-order, or contradictory phase evidence."""
+        reason = cls._identity_failure(record, expected)
+        if reason:
+            return reason
+        phases = record.get("phases")
+        if not isinstance(phases, dict):
+            return "missing phases mapping"
+        previous = None
+        for name, protected, traffic_passed in cls._PHASES:
+            phase = phases.get(name)
+            if not isinstance(phase, dict):
+                return f"missing {name} phase"
+            if phase.get("link_up") is not True:
+                return f"link was not up during {name}"
+            if phase.get("protection_active") is not protected:
+                return f"protection_active was not {str(protected).lower()} during {name}"
+            if phase.get("traffic_passed") is not traffic_passed:
+                return f"traffic {'did not pass' if traffic_passed else 'was not blocked'} during {name}"
+            observed = cls._timestamp(phase.get("observed_at"))
+            if observed is None:
+                return f"{name} observed_at must be a timezone-aware ISO-8601 timestamp"
+            if previous is not None and observed <= previous:
+                return f"{name} was not observed after the previous phase"
+            previous = observed
+        return cls._freshness_failure(previous, now, max_age)
 
 
 class SgCrudCheck(BaseValidation):

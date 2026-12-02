@@ -4964,6 +4964,20 @@ domains:
                 test_id: SEC18-01
                 actor: operator
                 status: pending
+              - summary: Verify each provider-to-NVIDIA POP interconnect link blocks traffic while link protection is lost and the link stays up, and carries traffic again once protection is restored
+                labels:
+                  - offtake
+                  - network
+                  - security
+                priority: P1
+                milestone: ""
+                notes: "Disruptive: the provider removes protection on each link during the test."
+                github_issues:
+                  - "#714"
+                req_id: SEC18
+                test_id: SEC18-02
+                actor: operator
+                status: pending
           - description: InfiniBand Security
             tests:
               - summary: Verify IB tenant isolation — compute dedicated to NVIDIA is isolated from other customers

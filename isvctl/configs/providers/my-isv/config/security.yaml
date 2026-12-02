@@ -28,6 +28,7 @@
 #   SEC14-01: API endpoint isolation (ApiEndpointIsolationCheck)
 #   SEC13-02: Insecure protocols disabled (InsecureProtocolsCheck)
 #   SEC18-01: Interconnect link protection to the NVIDIA POP (InterconnectProtectionCheck)
+#   SEC18-02: Interconnect fails closed when protection is lost (InterconnectProtectionFailClosedCheck)
 #   SEC07-01: MFA enforcement (MfaEnforcedCheck)
 #   SEC09-01: Certificate rotation cycle (CertRotationCycleCheck)
 #   SEC09-02: Provider- and customer-managed KMS options (KmsEncryptionOptionCheck)
@@ -112,6 +113,11 @@ commands:
       - name: interconnect_protection
         phase: test
         command: "python ../scripts/security/interconnect_protection_test.py"
+        timeout: 60
+
+      - name: interconnect_fail_closed
+        phase: test
+        command: "python ../scripts/security/interconnect_fail_closed_test.py"
         timeout: 60
 
       - name: mfa_enforcement
@@ -239,6 +245,13 @@ tests:
     interconnect_protection:
       checks:
         InterconnectProtectionCheck:
+          required_links:
+            demo-pop-link-1:
+              local_endpoint: "demo-edge-router-1:Ethernet1/1"
+              remote_endpoint: "demo-nvidia-pop:Ethernet1/1"
+    interconnect_fail_closed:
+      checks:
+        InterconnectProtectionFailClosedCheck:
           required_links:
             demo-pop-link-1:
               local_endpoint: "demo-edge-router-1:Ethernet1/1"
