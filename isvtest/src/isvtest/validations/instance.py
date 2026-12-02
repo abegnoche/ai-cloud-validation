@@ -20,9 +20,22 @@ Validations for EC2 instances, virtual machines, and compute resources.
 
 from typing import ClassVar
 
+import pytest
+
 from isvtest.core.validation import BaseValidation, check_required_tests
 
 SERIAL_CONSOLE_RETENTION_DAYS_REQUIRED = 30
+
+RECOGNIZED_RESOURCE_STATES = (
+    "provisioning",
+    "running",
+    "degraded",
+    "maintenance_required",
+    "stopping",
+    "stopped",
+    "terminating",
+    "terminated",
+)
 
 
 class InstanceStateCheck(BaseValidation):
@@ -318,6 +331,53 @@ class StableIdentifierCheck(BaseValidation):
             self.set_passed(f"Instance ID {instance_id} is stable")
         else:
             self.set_failed(f"Instance ID changed: expected {reference_id}, got {instance_id}")
+
+
+class ResourceStateReportedCheck(BaseValidation):
+    """Validate an API query reports a recognized state for the requested resource (CNP04).
+
+    Config:
+        step_output: Output of a step that queried the resource from the platform API
+        expected_id: ID of the requested resource (via Jinja2 template); skips when empty
+        recognized_states: Accepted state names (default: RECOGNIZED_RESOURCE_STATES)
+
+    Step output:
+        instance_id: Resource identifier as returned by the API
+        state: Resource state as returned by the API
+    """
+
+    description: ClassVar[str] = "Check the platform API reports a recognized state for the requested resource"
+
+    def run(self) -> None:
+        step_output = self.config.get("step_output", {})
+        expected_id = self.config.get("expected_id", "")
+        recognized_states = self.config.get("recognized_states", RECOGNIZED_RESOURCE_STATES)
+
+        if not expected_id:
+            pytest.skip("No 'expected_id' configured - no requested resource to verify")
+
+        if (
+            not isinstance(recognized_states, list | tuple)
+            or not recognized_states
+            or not all(isinstance(state, str) and state.strip() for state in recognized_states)
+        ):
+            self.set_failed("'recognized_states' must be a non-empty list of state names")
+            return
+
+        instance_id = step_output.get("instance_id")
+        if instance_id != expected_id:
+            self.set_failed(f"API returned resource {instance_id!r}, expected {expected_id!r}")
+            return
+
+        state = step_output.get("state")
+        if state not in recognized_states:
+            self.set_failed(
+                f"Resource {instance_id} reported unrecognized state {state!r} "
+                f"(recognized: {', '.join(recognized_states)})"
+            )
+            return
+
+        self.set_passed(f"Resource {instance_id} reported recognized state {state!r}")
 
 
 class VmInstanceIdReportedCheck(BaseValidation):

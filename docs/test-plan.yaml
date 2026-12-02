@@ -1070,6 +1070,20 @@ domains:
                 test_id: CNP01-10
                 actor: tenant
                 status: published
+              - summary: Verify an API query for a requested VM or BM node returns that node's ID and a recognized resource state
+                labels:
+                  - bare_metal
+                  - offtake
+                  - vm
+                priority: P1
+                milestone: ""
+                notes: "Recognized states default to the requirement's examples (provisioning, running, degraded, maintenance_required, stopping, stopped, terminating, terminated); providers may override recognized_states."
+                github_issues:
+                  - "#710"
+                req_id: CNP04
+                test_id: CNP04-01
+                actor: tenant
+                status: pending
               - summary: Get a list of all VM nodes in a VPC
                 labels:
                   - offtake
