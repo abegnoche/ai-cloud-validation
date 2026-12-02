@@ -5267,8 +5267,8 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/366[#366]
 | approved
 |
 
-.27+| Security & Identity
-.14+| Network Security
+.28+| Security & Identity
+.15+| Network Security
 .4+| BMC Security
 .4+|
 | [[SEC12-01]]SEC12-01
@@ -5348,8 +5348,8 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/309[#309]
 | pending
 |
 
-.3+| Edge Security
-.3+|
+.4+| Edge Security
+.4+|
 | [[SEC14-01]]SEC14-01
 | SEC14
 | https://github.com/dsx-ai-factory/ai-cloud-validation/issues/311[#311]
@@ -5392,6 +5392,21 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/711[#711]
 |
 |
 | Verify traffic filtering enforces each five-tuple match dimension - an allowed baseline flow succeeds and flows differing only in protocol, source IP, destination IP, or destination port are blocked
+| pending
+|
+
+| [[SEC18-01]]SEC18-01
+| SEC18
+| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/713[#713]
+| offtake, network, security
+| operator
+| Requires observed protection state per link, not configuration intent. Behavior when protection is lost is tracked separately in #714. The v2.4 offtake source lists SEC18 as INFO; P0 follows issue #713.
+| P0
+a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/713[#713]
+|
+|
+|
+| Verify every provider-to-NVIDIA POP interconnect link is up with link protection (MACsec) operationally active, on the configured endpoints, with fresh evidence
 | pending
 |
 

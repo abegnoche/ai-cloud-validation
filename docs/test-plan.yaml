@@ -4936,6 +4936,20 @@ domains:
                 test_id: SEC15-01
                 actor: tenant
                 status: pending
+              - summary: Verify every provider-to-NVIDIA POP interconnect link is up with link protection (MACsec) operationally active, on the configured endpoints, with fresh evidence
+                labels:
+                  - offtake
+                  - network
+                  - security
+                priority: P0
+                milestone: ""
+                notes: "Requires observed protection state per link, not configuration intent. Behavior when protection is lost is tracked separately in #714. The v2.4 offtake source lists SEC18 as INFO; P0 follows issue #713."
+                github_issues:
+                  - "#713"
+                req_id: SEC18
+                test_id: SEC18-01
+                actor: operator
+                status: pending
           - description: InfiniBand Security
             tests:
               - summary: Verify IB tenant isolation — compute dedicated to NVIDIA is isolated from other customers

@@ -29,7 +29,7 @@ import shlex
 import time
 import uuid
 from abc import abstractmethod
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -375,6 +375,116 @@ class AllowRuleApprovalCheck(BaseValidation):
         if set(scope) != fields:
             raise ValueError("Traffic scope has missing or unsupported match dimensions")
         return scope
+
+
+class InterconnectProtectionCheck(BaseValidation):
+    """Verify provider-to-NVIDIA interconnect links run with link protection active (SEC18).
+
+    ``required_links`` maps each link ID the operator expects to its
+    ``local_endpoint`` (NCP side) and ``remote_endpoint`` (NVIDIA POP side),
+    configured independently of the collected results.
+
+    ``step_output`` must contain ``success: true`` and a ``links`` mapping keyed
+    by link ID. Each record must report the configured endpoints,
+    ``link_up: true``, ``protection_active: true`` (the operational state, such
+    as a secured MACsec session, not configuration intent), non-empty
+    ``protection_evidence`` describing the observed state, and a timezone-aware
+    ``observed_at`` no older than ``max_evidence_age_s`` (default 3600).
+
+    Every required link must be present, and additional reported links are
+    checked too. Behavior when protection is lost is out of scope.
+    """
+
+    description: ClassVar[str] = "Check provider-to-NVIDIA interconnect links are up with link protection active"
+
+    _ENDPOINT_FIELDS: ClassVar[tuple[str, ...]] = ("local_endpoint", "remote_endpoint")
+    _MAX_CLOCK_SKEW_S: ClassVar[int] = 300
+
+    def run(self) -> None:
+        """Require fresh, observed protection evidence for every configured link."""
+        required = self.config.get("required_links")
+        if (
+            not isinstance(required, dict)
+            or not required
+            or any(not self._link_id(name) or not self._has_endpoints(spec) for name, spec in required.items())
+        ):
+            self.set_failed("required_links must map non-blank link IDs to local_endpoint and remote_endpoint")
+            return
+        max_age = self.config.get("max_evidence_age_s", 3600)
+        if type(max_age) is not int or max_age <= 0:
+            self.set_failed("max_evidence_age_s must be a positive integer")
+            return
+
+        output = self.config.get("step_output")
+        if not isinstance(output, dict) or output.get("success") is not True:
+            self.set_failed("Interconnect evidence step did not report success=true")
+            return
+        if output.get("skipped") or output.get("error"):
+            self.set_failed("Interconnect evidence step reported a skip or error")
+            return
+        links = output.get("links")
+        if not isinstance(links, dict) or not links:
+            self.set_failed("Interconnect evidence must contain a non-empty links mapping")
+            return
+        if any(not self._link_id(name) for name in links):
+            self.set_failed("Interconnect link IDs must be non-blank strings without surrounding whitespace")
+            return
+
+        now = datetime.now(UTC)
+        failures = 0
+        for name in dict.fromkeys([*required, *links]):
+            reason = self._link_failure(links.get(name), required.get(name), now, max_age)
+            self.report_subtest(name, passed=reason is None, message=f"{name}: {reason or 'up with protection active'}")
+            failures += reason is not None
+
+        if failures:
+            self.set_failed(f"Interconnect protection unproven for {failures} link(s)")
+        else:
+            self.set_passed(f"All {len(links)} interconnect links are up with link protection active")
+
+    @staticmethod
+    def _link_id(name: Any) -> bool:
+        """Reject blank or whitespace-padded identifiers."""
+        return isinstance(name, str) and bool(name.strip()) and name == name.strip()
+
+    @classmethod
+    def _has_endpoints(cls, record: Any) -> bool:
+        """Require both endpoints as non-blank strings."""
+        return isinstance(record, dict) and all(
+            isinstance(record.get(field), str) and record[field].strip() for field in cls._ENDPOINT_FIELDS
+        )
+
+    @classmethod
+    def _link_failure(cls, record: Any, expected: dict[str, Any] | None, now: datetime, max_age: int) -> str | None:
+        """Explain absent, mismatched, unprotected, or stale link evidence."""
+        if not isinstance(record, dict):
+            return "missing or invalid link record"
+        if record.get("skipped") or record.get("error"):
+            return "link reported a skip or collection error"
+        if not cls._has_endpoints(record):
+            return "missing local_endpoint or remote_endpoint"
+        if expected is not None and any(record[field] != expected[field] for field in cls._ENDPOINT_FIELDS):
+            return "endpoints do not match the configured link"
+        if record.get("link_up") is not True:
+            return "link is not up"
+        if record.get("protection_active") is not True:
+            return "link protection is not active"
+        evidence = record.get("protection_evidence")
+        if not isinstance(evidence, str) or not evidence.strip():
+            return "missing observed protection evidence"
+        observed_at = record.get("observed_at")
+        try:
+            observed = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return "observed_at must be an ISO-8601 timestamp"
+        if observed.tzinfo is None:
+            return "observed_at must include a timezone"
+        age = (now - observed).total_seconds()
+        if age > max_age:
+            return f"evidence is {int(age)}s old (max {max_age}s)"
+        if age < -cls._MAX_CLOCK_SKEW_S:
+            return "observed_at is in the future"
+        return None
 
 
 class SgCrudCheck(BaseValidation):

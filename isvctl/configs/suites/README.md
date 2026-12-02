@@ -411,6 +411,7 @@ Validations use `sinfo`/`srun` directly: partitions, GPU allocation, job schedul
 | `api_endpoint_isolation` | test | `providers/my-isv/scripts/security/api_endpoint_test.py` | API endpoints not publicly accessible |
 | `mutual_tls_test` | test | `shared/security/mutual_tls_test.py` | SEC13-01: mTLS (or equivalent) for north-south and east-west traffic |
 | `insecure_protocols_test` | test | `shared/security/insecure_protocols_test.py` | SEC13-02: insecure protocols (HTTP, SSLv3, TLSv1) disabled |
+| `interconnect_protection` | test | `providers/my-isv/scripts/security/interconnect_protection_test.py` | SEC18-01: links to the NVIDIA POP are up with MACsec active |
 | `mfa_enforcement` | test | `providers/my-isv/scripts/security/mfa_enforcement_test.py` | Administrative UI, CLI, and API access require MFA |
 | `cert_rotation_test` | test | `providers/my-isv/scripts/security/cert_rotation_test.py` | SEC09-01: TLS certificate rotation cycle or auto-renewal |
 | `kms_encryption_options_test` | test | `providers/my-isv/scripts/security/kms_encryption_options_test.py` | SEC09-02: Provider-managed and customer-managed KMS options |
@@ -425,57 +426,6 @@ Validations use `sinfo`/`srun` directly: partitions, GPU allocation, job schedul
 | `capacity_reservation_grouping` | test | `providers/my-isv/scripts/capacity/reservation_grouping.py` | CAP04-01: capacity is logically grouped and pinned to one account/tenant |
 | `topology_block_atomic_allocation` | test | `providers/my-isv/scripts/capacity/topology_block_atomic_allocation.py` | CAP04-02: topology block allocation is atomic, homogeneous, and isolated |
 | `teardown` | teardown | `providers/my-isv/scripts/security/teardown.py` | Cleanup test resources |
-
-`capacity_reservation_grouping` verifies CAP04-01. Provider scripts must emit this minimal JSON contract:
-
-```json
-{
-  "success": true,
-  "platform": "provider",
-  "reservation_id": "reservation-or-allocation-id",
-  "account_id": "account-id",
-  "resources": [
-    {
-      "resource_id": "resource-id",
-      "resource_type": "compute|network|storage|ip_block|instance_type",
-      "account_id": "account-id",
-      "pinned": true
-    }
-  ],
-  "pinned": true,
-  "isolation_enforced": true
-}
-```
-
-`topology_block_atomic_allocation` verifies CAP04-02. Provider scripts must emit this minimal JSON contract:
-
-```json
-{
-  "success": true,
-  "platform": "provider",
-  "topology_block": {
-    "block_id": "block-id",
-    "reservation_id": "reservation-or-allocation-id",
-    "tenant_id": "tenant-id",
-    "allocated_as_unit": true,
-    "partial_allocation": false,
-    "homogeneous": true,
-    "isolation_enforced": true,
-    "requested": {"compute": 2, "network": 1, "storage": 0},
-    "allocated": {"compute": 2, "network": 1, "storage": 0},
-    "resources": [
-      {
-        "resource_id": "resource-id",
-        "resource_type": "compute|network|storage",
-        "tenant_id": "tenant-id",
-        "topology_block_id": "block-id",
-        "performance_domain": "performance-domain-id",
-        "isolation_boundary": "tenant-id"
-      }
-    ]
-  }
-}
-```
 
 ## Related Documentation
 
