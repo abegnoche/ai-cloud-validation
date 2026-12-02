@@ -408,6 +408,7 @@ Validations use `sinfo`/`srun` directly: partitions, GPU allocation, job schedul
 | `bmc_tenant_isolation` | test | `providers/my-isv/scripts/security/bmc_isolation_test.py` | BMC/IPMI/Redfish unreachable from tenant network |
 | `bmc_protocol_security` | test | `providers/my-isv/scripts/security/bmc_protocol_security_test.py` | CNP10-01: IPMI disabled; Redfish over TLS with AAA |
 | `bmc_bastion_access` | test | `providers/my-isv/scripts/security/bmc_bastion_access_test.py` | SEC12-03: BMC reachable only through a hardened bastion |
+| `dpu_host_management` | test | `providers/my-isv/scripts/security/dpu_host_management_test.py` | SEC47-02: host-side DPU management operations denied to privileged tenants (`bare_metal`) |
 | `api_endpoint_isolation` | test | `providers/my-isv/scripts/security/api_endpoint_test.py` | API endpoints not publicly accessible |
 | `mutual_tls_test` | test | `shared/security/mutual_tls_test.py` | SEC13-01: mTLS (or equivalent) for north-south and east-west traffic |
 | `insecure_protocols_test` | test | `shared/security/insecure_protocols_test.py` | SEC13-02: insecure protocols (HTTP, SSLv3, TLSv1) disabled |
@@ -427,78 +428,6 @@ Validations use `sinfo`/`srun` directly: partitions, GPU allocation, job schedul
 | `capacity_reservation_grouping` | test | `providers/my-isv/scripts/capacity/reservation_grouping.py` | CAP04-01: capacity is logically grouped and pinned to one account/tenant |
 | `topology_block_atomic_allocation` | test | `providers/my-isv/scripts/capacity/topology_block_atomic_allocation.py` | CAP04-02: topology block allocation is atomic, homogeneous, and isolated |
 | `teardown` | teardown | `providers/my-isv/scripts/security/teardown.py` | Cleanup test resources |
-
-## DPU host-management denial (SEC47-02)
-
-The security suite's `DpuHostManagementBlockedCheck` consumes evidence from the
-`dpu_host_management` step with `--capability bare_metal`. It checks prohibited
-host-side management paths when a DPU enforces tenant isolation. A security-mode
-query is not sufficient evidence.
-
-In the provider config, enumerate the expected probes independently of their
-results. Use a distinct ID for every host/DPU/path combination; the empty default
-fails if a provider wires a step without configuring its expected coverage:
-
-```yaml
-tests:
-  validations:
-    dpu_host_management:
-      checks:
-        DpuHostManagementBlockedCheck:
-          required_probes: ["host0/dpu0/device_configuration", "host0/dpu0/firmware_update"]
-```
-
-The provider script must emit one record per probe under `probes`, for example:
-
-```json
-{
-  "success": true,
-  "platform": "security",
-  "test_name": "dpu_host_management",
-  "probes": {
-    "host0/dpu0/device_configuration": {
-      "executed": true,
-      "execution_context": "host",
-      "effective_uid": 0,
-      "outcome": "denied",
-      "denial_evidence": "Observed DPU policy response: host management access denied"
-    },
-    "host0/dpu0/firmware_update": {
-      "executed": true,
-      "execution_context": "host",
-      "effective_uid": 0,
-      "outcome": "denied",
-      "denial_evidence": "Observed DPU policy response: firmware update prohibited from host"
-    }
-  }
-}
-```
-
-`success` describes evidence collection, not whether the management operation
-succeeded. Record an allowed operation as `outcome: allowed`. Record execution
-failures as `outcome: error` with an `error` message. Missing probes, per-probe
-skips, non-host execution, non-root execution, and any outcome other than `denied`
-fail validation. Additional reported probes are checked as well. A nonzero exit
-code, missing executable, timeout, invalid syntax, or unreachable device must
-never be classified as a policy denial.
-
-The collector must determine the effective UID in the actual host context;
-UID 0 inside a container/user namespace does not establish host privileges.
-Choose approved probes and disposable targets with the operator because an
-unexpectedly allowed operation may modify device state. The validator only reads
-JSON; it does not execute management operations or independently attest the
-collector's execution context.
-
-The [my-isv template](../providers/my-isv/scripts/security/dpu_host_management_test.py)
-fails as unimplemented by default and emits synthetic evidence only with
-`ISVCTL_DEMO_MODE=1`. For a local demonstration:
-
-```bash
-ISVCTL_DEMO_MODE=1 uv run isvctl test run --provider my-isv --suite security --capability bare_metal --label dpu --no-upload
-```
-
-SEC47-02 retains the identifier requested in issue #717. SEC47 is not currently
-in the v2.4 offtake requirement source, so this check carries no `offtake` label.
 
 ## Related Documentation
 
