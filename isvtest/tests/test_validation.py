@@ -16,6 +16,8 @@
 """Tests for validation module."""
 
 import json
+import subprocess
+from pathlib import Path
 from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
@@ -2819,6 +2821,59 @@ class TestHostSoftwareCheckTpmBaselines:
         assert result["passed"] is True
         present_subtest = next(s for s in result["subtests"] if s["name"] == "tpm_present")
         assert "absent" in present_subtest["message"]
+
+
+class TestCloudInitCheckStatus:
+    """Tests for how CloudInitCheck grades the cloud-init status."""
+
+    @pytest.mark.parametrize(
+        ("cloud_init", "passed", "message_part"),
+        [
+            (("status: done", 0), True, "status: done"),
+            (("status: done", 2), True, "status: done"),
+            (("status: error", 1), False, "status: error"),
+            (("status: running", 0), False, "status: running"),
+            (None, True, "not present"),
+        ],
+    )
+    @patch("isvtest.validations.host.get_ssh_client")
+    @patch("isvtest.validations.host.get_ssh_config")
+    def test_status_is_graded(
+        self,
+        mock_ssh_cfg: MagicMock,
+        mock_ssh: MagicMock,
+        tmp_path: Path,
+        cloud_init: tuple[str, int] | None,
+        passed: bool,
+        message_part: str,
+    ) -> None:
+        """A failed or unfinished cloud-init fails; only a missing cloud-init is skipped."""
+        from isvtest.validations.host import CloudInitCheck
+
+        mock_ssh_cfg.return_value = {"ssh_host": "10.0.0.1", "ssh_user": "ubuntu", "ssh_key_path": "/tmp/k.pem"}
+        mock_ssh.return_value = MagicMock()
+        if cloud_init is not None:
+            output, exit_code = cloud_init
+            stub = tmp_path / "cloud-init"
+            stub.write_text(f"#!/bin/sh\necho '{output}'\nexit {exit_code}\n")
+            stub.chmod(0o755)
+
+        def _run(ssh: MagicMock, cmd: str) -> tuple[int, str, str]:
+            """Run the cloud-init probe in a shell that sees only the stub."""
+            if "cloud-init" not in cmd:
+                return (0, "200", "")
+            proc = subprocess.run(
+                ["/bin/sh", "-c", cmd], capture_output=True, text=True, env={"PATH": str(tmp_path)}, check=False
+            )
+            return proc.returncode, proc.stdout, proc.stderr
+
+        with patch("isvtest.validations.host.run_ssh_command", side_effect=_run):
+            result = CloudInitCheck(config={}).execute()
+
+        cloud_init_subtest = next(s for s in result["subtests"] if s["name"] == "cloud_init")
+        assert cloud_init_subtest["passed"] is passed
+        assert message_part in cloud_init_subtest["message"]
+        assert result["passed"] is passed
 
 
 class TestCloudInitCheckMetadataHeaders:

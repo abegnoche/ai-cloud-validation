@@ -2185,13 +2185,25 @@ class CloudInitCheck(BaseValidation):
         try:
             ssh = get_ssh_client(host, user, key_path)
 
-            # Check cloud-init status
-            exit_code, stdout, _ = run_ssh_command(ssh, "cloud-init status 2>/dev/null || echo 'not_found'")
-            if "not_found" in stdout:
+            # Check cloud-init status. `cloud-init status` exits non-zero when cloud-init
+            # failed, so whether it is installed is checked separately.
+            exit_code, stdout, _ = run_ssh_command(
+                ssh,
+                "if command -v cloud-init >/dev/null 2>&1; then cloud-init status 2>&1; else echo 'not_found'; fi",
+            )
+            output = stdout.strip()
+            if output == "not_found":
                 self.report_subtest("cloud_init", True, "cloud-init not present (skipped)")
             else:
-                done = "done" in stdout.lower()
-                self.report_subtest("cloud_init", done, stdout.strip())
+                status = next(
+                    (
+                        line.split(":", 1)[1].strip().lower()
+                        for line in output.splitlines()
+                        if line.startswith("status:")
+                    ),
+                    "",
+                )
+                self.report_subtest("cloud_init", status == "done", output or f"cloud-init status exited {exit_code}")
 
             # Check metadata service reachability
             header_flags = " ".join(f"-H {shlex.quote(f'{k}: {v}')}" for k, v in metadata_headers.items())
