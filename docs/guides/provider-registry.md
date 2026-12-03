@@ -152,10 +152,10 @@ link is the entry's `documentation_url`, which is why it must explain them.
 
 This repository's CI fetches entries at their pinned commits and dry-runs
 each declared suite: the configs must load against the current suites, but
-no script runs, except for `demo` entries. A pull request checks the entries
-it adds or changes, or every entry when it changes what providers depend on
-(suites, shared scripts, config loading); a weekly job checks every entry.
-`deprecated` entries are never checked.
+no script runs, except for `demo` entries. A pull request checks only the
+entries it adds or changes; a weekly job (also runnable on demand) checks every
+entry, and a failed weekly run opens or comments on a "Provider registry check
+failing" issue. `deprecated` entries are never checked.
 
 An entry that has not been re-validated against a recent release for a
 while may be moved to `deprecated`. It stays fetchable, so users can still

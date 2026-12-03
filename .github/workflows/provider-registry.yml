@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Fetches registered providers at their pinned commits and checks them against
-# this checkout (scripts/check_registered_providers.py). A pull request that
-# changes only registry entries checks just those, so a broken third-party entry
-# cannot fail an unrelated one. A pull request that changes what providers
-# depend on (suites, shared scripts, config loading, validations) checks every
-# entry, so it cannot break them unnoticed; so does the weekly run against main.
+# this checkout (scripts/check_registered_providers.py). A pull request checks
+# only the registry entries it adds or changes, so a third-party repository
+# going away cannot fail unrelated pull requests. The weekly run and manual
+# dispatch check every entry against main; a failed weekly run opens (or
+# comments on) a "Provider registry check failing" issue.
 name: Provider Registry
 
 on:
@@ -15,17 +15,7 @@ on:
     branches:
       - "pull-request/[0-9]+"
     paths:
-      - "isvctl/configs/providers-registry/**"
-      - "isvctl/configs/suites/**"
-      - "isvctl/configs/shared/**"
-      - "isvctl/schemas/**"
-      - "isvctl/src/isvctl/config/**"
-      - "isvctl/src/isvctl/orchestrator/**"
-      - "isvctl/src/isvctl/cli/provider.py"
-      - "isvctl/src/isvctl/cli/test.py"
-      - "isvtest/src/isvtest/validations/**"
-      - "scripts/check_registered_providers.py"
-      - ".github/workflows/provider-registry.yml"
+      - "isvctl/configs/providers-registry/*.yaml"
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:
@@ -41,6 +31,8 @@ jobs:
     name: Check registered providers
     runs-on: linux-amd64-cpu4
     timeout-minutes: 30
+    outputs:
+      failed: ${{ steps.check.outputs.failed }}
     container:
       image: ghcr.io/dsx-ai-factory/dsx-cds-tools:0.2.1@sha256:be182a91313a66ec2186b7c62c6204e6604038eacd929da227ff08a5fdf34da3
 
@@ -61,23 +53,54 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      # On a pull request, only the entries it adds or changes, unless it also
-      # changes what providers depend on; if it changes no entry, every entry.
-      # Keep the pathspecs below in step with on.push.paths.
+      # On a pull request, only the entries it adds or changes; a pull request
+      # that only deletes entries checks nothing. Scheduled and manual runs
+      # check every entry.
       - name: Check registered providers
+        id: check
         run: |
           names=""
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            contract=$(git diff --name-only origin/main...HEAD -- \
-              isvctl/configs/suites isvctl/configs/shared isvctl/schemas \
-              isvctl/src/isvctl/config isvctl/src/isvctl/orchestrator \
-              isvctl/src/isvctl/cli/provider.py isvctl/src/isvctl/cli/test.py \
-              isvtest/src/isvtest/validations \
-              scripts/check_registered_providers.py .github/workflows/provider-registry.yml)
-            if [ -z "$contract" ]; then
-              names=$(git diff --name-only --diff-filter=AMR origin/main...HEAD -- 'isvctl/configs/providers-registry/*.yaml' \
-                | xargs -r -n1 basename | sed 's/\.yaml$//')
+            names=$(git diff --name-only --diff-filter=AMR origin/main...HEAD -- 'isvctl/configs/providers-registry/*.yaml' \
+              | xargs -r -n1 basename | sed 's/\.yaml$//')
+            if [ -z "$names" ]; then
+              echo "No registry entries added or changed."
+              exit 0
             fi
           fi
+          # sh has no pipefail: keep the script's exit status across tee.
           # shellcheck disable=SC2086 # names is a space-separated list
-          uv run python scripts/check_registered_providers.py $names
+          { rc=0; uv run python scripts/check_registered_providers.py $names || rc=$?; echo "$rc" > registry-check.status; } 2>&1 \
+            | tee registry-check.log
+          sed -n 's/^FAILED: /failed=/p' registry-check.log >> "$GITHUB_OUTPUT"
+          exit "$(cat registry-check.status)"
+
+  # Runs no provider code, so it alone gets to write issues.
+  report-scheduled-failure:
+    name: Report scheduled failure
+    needs: check-registered-providers
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ needs.check-registered-providers.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Provider registry check failing"
+          body="The weekly provider registry check failed on main: $RUN_URL
+
+          Failing entries: ${FAILED:-see the run log}
+
+          Fix or deprecate them (docs/guides/provider-registry.md), then close this issue."
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "map(select(.title == \"$title\")) | first | .number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
