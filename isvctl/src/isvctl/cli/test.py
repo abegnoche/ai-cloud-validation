@@ -703,8 +703,6 @@ def run(
                 junitxml=str(junitxml),
                 step_output_path=str(step_output_path) if step_output_path else None,
             )
-            if step_output_path and step_output_path.exists():
-                print_progress(f"Saved step outputs to: {step_output_path}")
             try:
                 catalog_entries = build_catalog()
                 catalog_version = get_catalog_version()
@@ -837,6 +835,8 @@ def run(
                     )
 
     typer.echo("-" * 60)
+    if step_output_path and step_output_path.exists():
+        typer.echo(f"See each step's detailed outputs in: {step_output_path}")
     if result.success:
         status = typer.style("[PASS]", fg=typer.colors.GREEN)
         typer.echo(f"{status} All phases completed successfully")
