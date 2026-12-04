@@ -21,9 +21,12 @@ Validations for NICo bare metal hardware lifecycle:
 - DPU health checks (agent heartbeat, probes, capabilities)
 - DPU network readiness (interfaces, BGP, extension services)
 - DPU host-side management denial evidence
+- DPU zero-trust mode where tenants hold host privileges
 """
 
 from typing import Any, ClassVar
+
+import pytest
 
 from isvtest.core.validation import BaseValidation
 
@@ -110,6 +113,76 @@ class DpuHostManagementBlockedCheck(BaseValidation):
         if not isinstance(evidence, str) or not evidence.strip():
             return "missing observed policy-denial evidence"
         return None
+
+
+class DpuZeroTrustModeCheck(BaseValidation):
+    """Verify DPUs run in zero-trust mode where tenants hold host privileges (SEC47-01).
+
+    ``step_output`` must contain ``success: true`` and a ``dpus`` mapping keyed
+    by DPU ID. Each record reports booleans ``enforces_tenant_isolation`` and
+    ``tenant_host_privileged``. Where both are true, the record must also report
+    ``zero_trust_mode: true`` and non-empty ``mode_evidence`` describing the
+    observed mode (for example ``mlxprivhost`` reporting ``level: RESTRICTED``).
+    DPUs where the requirement does not apply pass as not applicable; the check
+    skips when none apply.
+
+    This checks the reported mode only; that host-side management operations
+    are actually denied is checked by ``DpuHostManagementBlockedCheck``.
+    """
+
+    description: ClassVar[str] = "Check DPUs enforcing tenant isolation run in zero-trust mode on privileged hosts"
+
+    def run(self) -> None:
+        """Require zero-trust mode evidence on every DPU the requirement applies to."""
+        output = self.config.get("step_output")
+        if not isinstance(output, dict) or output.get("success") is not True:
+            self.set_failed("DPU mode step did not report success=true")
+            return
+        if output.get("error"):
+            self.set_failed("DPU mode step reported an error")
+            return
+        dpus = output.get("dpus")
+        if not isinstance(dpus, dict) or not dpus:
+            self.set_failed("DPU mode output must contain a non-empty dpus mapping")
+            return
+        if any(not isinstance(name, str) or not name.strip() or name != name.strip() for name in dpus):
+            self.set_failed("DPU IDs must be non-blank strings without surrounding whitespace")
+            return
+
+        applicable = failures = 0
+        for name, record in dpus.items():
+            reason, applies = self._dpu_failure(record)
+            applicable += applies
+            message = reason or ("zero-trust mode" if applies else "not applicable")
+            self.report_subtest(name, passed=reason is None, message=f"{name}: {message}")
+            failures += reason is not None
+
+        if failures:
+            self.set_failed(f"Zero-trust mode unproven for {failures} DPU(s)")
+        elif not applicable:
+            pytest.skip("No DPU both enforces tenant isolation and is on a host where tenants hold privileges")
+        else:
+            self.set_passed(f"All {applicable} applicable DPUs run in zero-trust mode")
+
+    @staticmethod
+    def _dpu_failure(record: Any) -> tuple[str | None, bool]:
+        """Return why a DPU record fails, and whether the requirement applies to it."""
+        if not isinstance(record, dict):
+            return "missing or invalid DPU record", False
+        if record.get("skipped") or record.get("error"):
+            return "DPU reported a skip or collection error", False
+        isolation = record.get("enforces_tenant_isolation")
+        privileged = record.get("tenant_host_privileged")
+        if type(isolation) is not bool or type(privileged) is not bool:
+            return "enforces_tenant_isolation and tenant_host_privileged must be booleans", False
+        if not (isolation and privileged):
+            return None, False
+        if record.get("zero_trust_mode") is not True:
+            return "DPU is not in zero-trust mode", True
+        evidence = record.get("mode_evidence")
+        if not isinstance(evidence, str) or not evidence.strip():
+            return "missing observed mode evidence", True
+        return None, True
 
 
 def _machine_label(machine: dict[str, Any]) -> str:
