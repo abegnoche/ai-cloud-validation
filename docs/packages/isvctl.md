@@ -124,6 +124,14 @@ isvctl test run -f isvctl/configs/suites/k8s.yaml --dry-run
 isvctl test run -f isvctl/configs/suites/k8s.yaml -- -v -s --tb=short
 ```
 
+Next to the JUnit report (`_output/junit-validation.xml` by default), each run writes
+`junit-validation-steps.json`: every step of the requested phases with its phase, status
+(`passed`, `failed`, `skipped` or `not_run`, with the reason for the last two), exit code,
+and parsed JSON output, or its raw stdout when that is not JSON. The file is rewritten as
+each step finishes, so an interrupted run keeps the steps that already ran. Redaction masks
+values whose key names look like secrets (`password`, `api_key`, `auth_token`, ...); it does
+not inspect the values themselves. Pass `--no-step-output` to skip the file.
+
 ### Merge Multiple Configs
 
 ```bash
