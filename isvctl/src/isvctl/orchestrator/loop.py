@@ -23,6 +23,7 @@ This module implements the test lifecycle using step-based execution:
 import json
 import logging
 import shutil
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -771,6 +772,8 @@ class Orchestrator:
                     if not phase_result.success:
                         overall_success = False
 
+                self._print_step_outputs(phase_steps)
+
             remaining_entries = [
                 (index, entry)
                 for index, entry in enumerate(validation_entries)
@@ -911,6 +914,19 @@ class Orchestrator:
         status = "passed" if result.success else "failed"
         self._step_records[step.name] = _step_record(step, phase_name, status, result=result)
         self._write_step_outputs()
+
+    def _print_step_outputs(self, steps: list[StepConfig]) -> None:
+        """With -v, print the redacted output of each step that ran."""
+        if not self._verbose:
+            return
+        # pytest's results go to stdout, block-buffered when piped; flush so they stay ahead of these blocks.
+        sys.stdout.flush()
+        for step in steps:
+            record = self._step_records[step.name]
+            shown = json.dumps(record["output"], indent=2) if record["output"] is not None else record["stdout"]
+            if shown:
+                header = f"output from step '{step.name}' ({record['phase']}, {record['status']}, exit {record['exit_code']})"
+                sys.stderr.write(f"\n--- {header} ---\n{shown}\n--- end output ---\n")
 
     def _mark_not_run(self, steps: list[StepConfig], reason: str) -> None:
         """Give steps that never ran the reason they did not."""
