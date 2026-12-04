@@ -858,6 +858,27 @@ class TestStepOutputFile:
         assert [records[name]["status"] for name in ("bravo", "charlie")] == ["not_run", "not_run"]
         assert records["bravo"]["reason"] == "the run ended before this step finished"
 
+    @pytest.mark.parametrize("verbose", [True, False])
+    def test_verbose_prints_each_step_output_redacted(self, capsys: pytest.CaptureFixture[str], verbose: bool) -> None:
+        """With -v each step's redacted output is printed after its phase; without it nothing is."""
+        output = json.dumps({"success": True, "platform": "kubernetes", "password": "hunter2", "retries": 3})
+        config = RunConfig(
+            commands={
+                "kubernetes": PlatformCommands(
+                    phases=["setup"],
+                    steps=[StepConfig(name="alpha", command="echo", args=[output], phase="setup")],
+                )
+            },
+            tests=ValidationConfig(capability="kubernetes"),
+        )
+
+        Orchestrator(config).run(phases=[Phase.SETUP], verbose=verbose)
+
+        stderr = capsys.readouterr().err
+        assert ("--- output from step 'alpha' (setup, passed, exit 0) ---" in stderr) is verbose
+        assert ('"retries": 3' in stderr) is verbose
+        assert "hunter2" not in stderr
+
     def test_steps_of_unrequested_phases_are_left_out(self, tmp_path: Path) -> None:
         """A standalone teardown records only the teardown steps."""
         config = RunConfig(
