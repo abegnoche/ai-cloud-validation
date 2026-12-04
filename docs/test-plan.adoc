@@ -5282,7 +5282,7 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/366[#366]
 | approved
 |
 
-.30+| Security & Identity
+.31+| Security & Identity
 .16+| Network Security
 .4+| BMC Security
 .4+|
@@ -5654,9 +5654,24 @@ a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/300[#300]
 | published
 |
 
-.7+| Hardware Security & Compliance
-| DPU Host Management Isolation
+.8+| Hardware Security & Compliance
+.2+| DPU Host Management Isolation
+.2+|
+| [[SEC47-01]]SEC47-01
+| SEC47
+| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/716[#716]
+| bare_metal, dpu, security
+| operator
+| Checks the reported mode only; SEC47-02 checks that host-side management is actually denied.
+| P1
+a| https://github.com/dsx-ai-factory/ai-cloud-validation/issues/716[#716]
 |
+|
+|
+| Verify DPUs enforcing tenant isolation run in zero-trust mode on hosts where tenants hold privileged access
+| pending
+|
+
 | [[SEC47-02]]SEC47-02
 | SEC47
 | https://github.com/dsx-ai-factory/ai-cloud-validation/issues/717[#717]
