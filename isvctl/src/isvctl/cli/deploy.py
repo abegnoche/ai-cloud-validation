@@ -629,6 +629,7 @@ exit ${{TEST_RESULT:-1}}
                 junit_xml=local_junit if local_junit and local_junit.exists() else None,
                 isv_software_version=isv_software_version,
                 catalog_document=catalog_data,
+                step_outputs_file=local_step_outputs,
             ):
                 print_step("Test results uploaded successfully")
             else:

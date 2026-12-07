@@ -742,6 +742,7 @@ def run(
             log_file=log_file_path if log_file_path.exists() else None,
             isv_software_version=isv_software_version,
             catalog_document=test_catalog_document,
+            step_outputs_file=step_output_path,
         ):
             print_progress(typer.style("[OK]", fg=typer.colors.GREEN) + " Test results uploaded successfully")
         else:
