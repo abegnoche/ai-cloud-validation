@@ -29,50 +29,38 @@ read back, not the ones you expect. Run against switches that are drained or
 out of service.
 """
 
-import json
-import os
+import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+# Allow importing provider-local helpers from scripts/common/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from common.stub import emit_stub
 
 
 def main() -> int:
-    """Emit demo evidence only when explicitly enabled; otherwise fail closed."""
-    if os.environ.get("ISVCTL_DEMO_MODE") != "1":
-        print(
-            json.dumps(
-                {
-                    "success": False,
-                    "error": "Not implemented - reboot and update firmware on switches for your platform",
-                    "switches": {},
-                }
-            )
-        )
-        return 1
-
-    # TODO: Replace this demo record with values read back from every switch in scope.
+    """Emit the switch identifier stability template result (CNP08-05)."""
     now = datetime.now(UTC)
-    switches = {
-        "demo-leaf-switch-1": {
-            "reboot": {
-                "booted_at_before": (now - timedelta(days=30)).isoformat(),
-                "booted_at_after": now.isoformat(),
-                "identifier_after": "demo-leaf-switch-1",
-            },
-            "firmware_update": {
-                "firmware_before": "demo-1.0.0",
-                "firmware_after": "demo-1.1.0",
-                "identifier_after": "demo-leaf-switch-1",
-            },
-        }
-    }
-    output = {
-        "success": True,
-        "platform": "network",
-        "test_name": "switch_identifier_stability",
-        "switches": switches,
-    }
-    print(json.dumps(output))
-    return 0
+    return emit_stub(
+        "switch_identifier_stability",
+        hint="switch reboot and firmware update with identifiers read back",
+        switches={
+            "demo-leaf-switch-1": {
+                "reboot": {
+                    "booted_at_before": (now - timedelta(days=30)).isoformat(),
+                    "booted_at_after": now.isoformat(),
+                    "identifier_after": "demo-leaf-switch-1",
+                },
+                "firmware_update": {
+                    "firmware_before": "demo-1.0.0",
+                    "firmware_after": "demo-1.1.0",
+                    "identifier_after": "demo-leaf-switch-1",
+                },
+            }
+        },
+    )
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

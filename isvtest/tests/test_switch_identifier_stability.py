@@ -68,10 +68,11 @@ def test_stable_switches_pass() -> None:
         {"success": True},
         {"success": True, "switches": {}},
         {"success": True, "switches": [_switch()]},
+        {"success": True, "switches": {" ": _switch(" ")}},
     ],
 )
 def test_invalid_step_output_cannot_pass(output: Any) -> None:
-    """Failed, skipped, or empty evidence fails."""
+    """Failed, skipped, empty, or unkeyed evidence fails."""
     assert not _check(output).passed
 
 
@@ -98,8 +99,3 @@ def test_unproven_or_changed_switch_fails(record: Any) -> None:
     check = _check({"success": True, "switches": {"spine-1": _switch("spine-1"), "leaf-1": record}})
     assert not check.passed
     assert [r["passed"] for r in check._subtest_results] == [True, False]
-
-
-def test_blank_switch_identifier_fails() -> None:
-    """Records must be keyed by a real identifier."""
-    assert not _check({"success": True, "switches": {" ": _switch(" ")}}).passed

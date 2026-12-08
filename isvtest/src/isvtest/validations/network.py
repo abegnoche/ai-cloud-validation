@@ -469,7 +469,7 @@ class InterconnectProtectionCheck(BaseValidation):
         evidence = record.get("protection_evidence")
         if not isinstance(evidence, str) or not evidence.strip():
             return "missing observed protection evidence"
-        observed = cls._timestamp(record.get("observed_at"))
+        observed = _aware_timestamp(record.get("observed_at"))
         if observed is None:
             return "observed_at must be a timezone-aware ISO-8601 timestamp"
         return cls._freshness_failure(observed, now, max_age)
@@ -486,11 +486,6 @@ class InterconnectProtectionCheck(BaseValidation):
         if expected is not None and any(record[field] != expected[field] for field in cls._ENDPOINT_FIELDS):
             return "endpoints do not match the configured link"
         return None
-
-    @staticmethod
-    def _timestamp(value: Any) -> datetime | None:
-        """Parse a timezone-aware ISO-8601 timestamp, or return None."""
-        return _aware_timestamp(value)
 
     @classmethod
     def _freshness_failure(cls, observed: datetime, now: datetime, max_age: int) -> str | None:
@@ -550,7 +545,7 @@ class InterconnectProtectionFailClosedCheck(InterconnectProtectionCheck):
                 return f"protection_active was not {str(protected).lower()} during {name}"
             if phase.get("traffic_passed") is not traffic_passed:
                 return f"traffic {'did not pass' if traffic_passed else 'was not blocked'} during {name}"
-            observed = cls._timestamp(phase.get("observed_at"))
+            observed = _aware_timestamp(phase.get("observed_at"))
             if observed is None:
                 return f"{name} observed_at must be a timezone-aware ISO-8601 timestamp"
             if previous is not None and observed <= previous:
@@ -1669,13 +1664,9 @@ class SwitchIdentifierStabilityCheck(BaseValidation):
         failures = 0
         for switch_id, record in switches.items():
             reason = self._switch_failure(switch_id, record)
-            if reason is None:
-                self.report_subtest(
-                    switch_id, passed=True, message=f"{switch_id}: stable after reboot and firmware update"
-                )
-            else:
-                failures += 1
-                self.report_subtest(str(switch_id), passed=False, message=f"{switch_id}: {reason}")
+            ok = "stable after reboot and firmware update"
+            self.report_subtest(switch_id, passed=reason is None, message=f"{switch_id}: {reason or ok}")
+            failures += reason is not None
 
         if failures:
             self.set_failed(f"Switch identifier stability unproven for {failures} switch(es)")
@@ -1689,29 +1680,25 @@ class SwitchIdentifierStabilityCheck(BaseValidation):
             return "switch identifier must be a non-blank string"
         if not isinstance(record, dict):
             return "missing or invalid switch record"
-        reboot = record.get("reboot")
-        firmware = record.get("firmware_update")
-        if not isinstance(reboot, dict):
-            return "missing reboot event"
-        if not isinstance(firmware, dict):
-            return "missing firmware_update event"
+        for event in ("reboot", "firmware_update"):
+            if not isinstance(record.get(event), dict):
+                return f"missing {event} event"
+            identifier = record[event].get("identifier_after")
+            if identifier != switch_id:
+                return f"identifier changed after {event}: {identifier!r}"
 
+        reboot, firmware = record["reboot"], record["firmware_update"]
         before = _aware_timestamp(reboot.get("booted_at_before"))
         after = _aware_timestamp(reboot.get("booted_at_after"))
         if before is None or after is None:
             return "reboot needs timezone-aware booted_at_before and booted_at_after"
         if after <= before:
             return "booted_at_after is not later than booted_at_before; no reboot observed"
-        if reboot.get("identifier_after") != switch_id:
-            return f"identifier changed after reboot: {reboot.get('identifier_after')!r}"
-
         old, new = firmware.get("firmware_before"), firmware.get("firmware_after")
         if not _is_non_empty_string(old) or not _is_non_empty_string(new):
             return "firmware_update needs firmware_before and firmware_after"
         if old == new:
             return "firmware version unchanged; no firmware update observed"
-        if firmware.get("identifier_after") != switch_id:
-            return f"identifier changed after firmware update: {firmware.get('identifier_after')!r}"
         return None
 
 

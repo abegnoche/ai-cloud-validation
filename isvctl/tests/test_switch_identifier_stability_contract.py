@@ -56,5 +56,4 @@ def test_provider_template_contract(demo: bool) -> None:
     assert check.passed is demo
     assert result.returncode == (0 if demo else 1)
     if not demo:
-        assert output["switches"] == {}
         assert "Not implemented" in output["error"]
