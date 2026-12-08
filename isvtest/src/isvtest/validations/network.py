@@ -448,14 +448,19 @@ class EnforcementPlacementDeclarationCheck(BaseValidation):
     @classmethod
     def _is_scope_list(cls, scopes: Any) -> bool:
         """Accept a non-empty list of known traffic scopes."""
-        return isinstance(scopes, list) and bool(scopes) and all(scope in cls._SCOPES for scope in scopes)
+        return (
+            isinstance(scopes, list)
+            and bool(scopes)
+            and all(isinstance(scope, str) and scope in cls._SCOPES for scope in scopes)
+        )
 
     @classmethod
     def _record_failure(cls, record: Any) -> str | None:
         """Explain a missing, unknown, or blank declaration field."""
         if not isinstance(record, dict):
             return "not an enforcement point record"
-        if record.get("technology") not in cls._TECHNOLOGIES:
+        technology = record.get("technology")
+        if not isinstance(technology, str) or technology not in cls._TECHNOLOGIES:
             return f"technology must be one of {sorted(cls._TECHNOLOGIES)}"
         for field in cls._TEXT_FIELDS:
             if not _is_non_empty_string(record.get(field)):

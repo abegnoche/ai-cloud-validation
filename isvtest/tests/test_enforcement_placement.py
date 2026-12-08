@@ -75,12 +75,14 @@ def test_invalid_step_output_cannot_pass(output: Any) -> None:
         "edge-fw",
         _point(technology="firewall"),
         _point(technology=None),
+        _point(technology=["dpu"]),
         _point(enforcement_point=" "),
         _point(packet_path_position=""),
         _point(evidence_ref=None),
         _point(traffic_scope=[]),
         _point(traffic_scope="north_south"),
         _point(traffic_scope=["north_south", "internet"]),
+        _point(traffic_scope=[["north_south"]]),
         _point(enforcement_point="edge-fw-2"),
     ],
 )
@@ -101,7 +103,7 @@ def test_required_scope_must_be_covered() -> None:
     assert not _check(output, required_traffic_scopes=["north_south", "east_west"]).passed
 
 
-@pytest.mark.parametrize("required", [[], "north_south", ["edge"], None])
+@pytest.mark.parametrize("required", [[], "north_south", ["edge"], [["north_south"]], None])
 def test_invalid_required_scopes_fail(required: Any) -> None:
     """A misconfigured scope requirement fails instead of passing vacuously."""
     assert not _check({"success": True, "enforcement_points": [_point()]}, required_traffic_scopes=required).passed
