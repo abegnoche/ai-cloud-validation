@@ -490,11 +490,7 @@ class InterconnectProtectionCheck(BaseValidation):
     @staticmethod
     def _timestamp(value: Any) -> datetime | None:
         """Parse a timezone-aware ISO-8601 timestamp, or return None."""
-        try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except (AttributeError, ValueError):
-            return None
-        return parsed if parsed.tzinfo is not None else None
+        return _aware_timestamp(value)
 
     @classmethod
     def _freshness_failure(cls, observed: datetime, now: datetime, max_age: int) -> str | None:
@@ -1523,6 +1519,15 @@ class SgPortSecurityPolicyCheck(BaseValidation):
         self.set_passed("Custom port security policy scoped to virtual interface")
 
 
+def _aware_timestamp(value: Any) -> datetime | None:
+    """Parse a timezone-aware ISO-8601 timestamp, or return None."""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 def _is_non_empty_string(value: object) -> bool:
     """Return True when value is a non-empty string after trimming."""
     return isinstance(value, str) and bool(value.strip())
@@ -1629,6 +1634,85 @@ class BackendSwitchFabricCheck(BaseValidation):
         self.set_passed(
             f"Backend fabric for {node_id}: {leaf_count} leaf, {spine_count} spine, {core_count} core switch ID(s)"
         )
+
+
+class SwitchIdentifierStabilityCheck(BaseValidation):
+    """Verify switch identifiers survive a reboot and a firmware update (CNP08).
+
+    ``step_output`` must contain ``success: true`` and a non-empty ``switches``
+    mapping keyed by each switch's identifier as read before the events. Each
+    record must carry both events, each reporting the ``identifier_after`` it
+    read back and proof that the event happened:
+
+    - ``reboot``: timezone-aware ``booted_at_before`` and a later ``booted_at_after``
+    - ``firmware_update``: ``firmware_before`` and a different ``firmware_after``
+
+    Every ``identifier_after`` must equal the switch's key.
+    """
+
+    description: ClassVar[str] = "Check switch identifiers are stable across reboots and firmware updates"
+
+    def run(self) -> None:
+        """Require each switch to keep its identifier through both events."""
+        output = self.config.get("step_output")
+        if not isinstance(output, dict) or output.get("success") is not True:
+            self.set_failed("Switch identifier step did not report success=true")
+            return
+        if output.get("skipped") or output.get("error"):
+            self.set_failed("Switch identifier step reported a skip or error")
+            return
+        switches = output.get("switches")
+        if not isinstance(switches, dict) or not switches:
+            self.set_failed("Switch identifier evidence must contain a non-empty switches mapping")
+            return
+
+        failures = 0
+        for switch_id, record in switches.items():
+            reason = self._switch_failure(switch_id, record)
+            if reason is None:
+                self.report_subtest(
+                    switch_id, passed=True, message=f"{switch_id}: stable after reboot and firmware update"
+                )
+            else:
+                failures += 1
+                self.report_subtest(str(switch_id), passed=False, message=f"{switch_id}: {reason}")
+
+        if failures:
+            self.set_failed(f"Switch identifier stability unproven for {failures} switch(es)")
+        else:
+            self.set_passed(f"All {len(switches)} switch identifiers are stable across reboot and firmware update")
+
+    @staticmethod
+    def _switch_failure(switch_id: Any, record: Any) -> str | None:
+        """Explain a missing event, an unproven event, or a changed identifier."""
+        if not _is_non_empty_string(switch_id):
+            return "switch identifier must be a non-blank string"
+        if not isinstance(record, dict):
+            return "missing or invalid switch record"
+        reboot = record.get("reboot")
+        firmware = record.get("firmware_update")
+        if not isinstance(reboot, dict):
+            return "missing reboot event"
+        if not isinstance(firmware, dict):
+            return "missing firmware_update event"
+
+        before = _aware_timestamp(reboot.get("booted_at_before"))
+        after = _aware_timestamp(reboot.get("booted_at_after"))
+        if before is None or after is None:
+            return "reboot needs timezone-aware booted_at_before and booted_at_after"
+        if after <= before:
+            return "booted_at_after is not later than booted_at_before; no reboot observed"
+        if reboot.get("identifier_after") != switch_id:
+            return f"identifier changed after reboot: {reboot.get('identifier_after')!r}"
+
+        old, new = firmware.get("firmware_before"), firmware.get("firmware_after")
+        if not _is_non_empty_string(old) or not _is_non_empty_string(new):
+            return "firmware_update needs firmware_before and firmware_after"
+        if old == new:
+            return "firmware version unchanged; no firmware update observed"
+        if firmware.get("identifier_after") != switch_id:
+            return f"identifier changed after firmware update: {firmware.get('identifier_after')!r}"
+        return None
 
 
 class NvlinkDomainCheck(BaseValidation):
