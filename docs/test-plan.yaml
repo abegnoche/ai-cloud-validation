@@ -5187,6 +5187,20 @@ domains:
         capabilities:
           - description: DPU Host Management Isolation
             tests:
+              - summary: Verify DPUs enforcing tenant isolation run in zero-trust mode on hosts where tenants hold privileged access
+                labels:
+                  - bare_metal
+                  - dpu
+                  - security
+                priority: P1
+                milestone: ""
+                notes: "Checks the reported mode only; SEC47-02 checks that host-side management is actually denied."
+                github_issues:
+                  - "#716"
+                req_id: SEC47
+                test_id: SEC47-01
+                actor: operator
+                status: pending
               - summary: Verify host-side DPU management operations are denied to privileged tenants
                 labels:
                   - bare_metal
