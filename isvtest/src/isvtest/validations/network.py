@@ -423,16 +423,19 @@ class EnforcementPlacementDeclarationCheck(BaseValidation):
         covered: set[str] = set()
         seen: set[str] = set()
         for index, record in enumerate(points):
-            reason = self._record_failure(record, seen)
-            name = record["enforcement_point"] if reason is None else f"enforcement_points[{index}]"
+            reason = self._record_failure(record)
+            if reason is None and record["enforcement_point"] in seen:
+                reason = "duplicate enforcement_point"
             if reason is None:
+                name = record["enforcement_point"]
                 seen.add(name)
                 covered.update(record["traffic_scope"])
                 message = f"{name}: {record['technology']} at {record['packet_path_position']}"
+                self.report_subtest(name, passed=True, message=message)
             else:
-                message = f"{name}: {reason}"
-            self.report_subtest(name, passed=reason is None, message=message)
-            failures += reason is not None
+                failures += 1
+                name = f"enforcement_points[{index}]"
+                self.report_subtest(name, passed=False, message=f"{name}: {reason}")
 
         missing = sorted(set(required) - covered)
         if failures:
@@ -448,18 +451,15 @@ class EnforcementPlacementDeclarationCheck(BaseValidation):
         return isinstance(scopes, list) and bool(scopes) and all(scope in cls._SCOPES for scope in scopes)
 
     @classmethod
-    def _record_failure(cls, record: Any, seen: set[str]) -> str | None:
-        """Explain a missing, unknown, duplicate, or blank declaration field."""
+    def _record_failure(cls, record: Any) -> str | None:
+        """Explain a missing, unknown, or blank declaration field."""
         if not isinstance(record, dict):
             return "not an enforcement point record"
         if record.get("technology") not in cls._TECHNOLOGIES:
             return f"technology must be one of {sorted(cls._TECHNOLOGIES)}"
         for field in cls._TEXT_FIELDS:
-            value = record.get(field)
-            if not isinstance(value, str) or not value.strip():
+            if not _is_non_empty_string(record.get(field)):
                 return f"missing {field}"
-        if record["enforcement_point"] in seen:
-            return "duplicate enforcement_point"
         if not cls._is_scope_list(record.get("traffic_scope")):
             return f"traffic_scope must be a non-empty list drawn from {sorted(cls._SCOPES)}"
         return None

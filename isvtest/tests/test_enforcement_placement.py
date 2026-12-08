@@ -81,19 +81,15 @@ def test_invalid_step_output_cannot_pass(output: Any) -> None:
         _point(traffic_scope=[]),
         _point(traffic_scope="north_south"),
         _point(traffic_scope=["north_south", "internet"]),
+        _point(enforcement_point="edge-fw-2"),
     ],
 )
 def test_incomplete_record_fails(record: Any) -> None:
-    """A record missing or misstating any declared field fails, even alongside a good one."""
+    """A record missing, misstating, or duplicating a declared field fails, even alongside a good one."""
     good = _point(enforcement_point="edge-fw-2")
     check = _check({"success": True, "enforcement_points": [good, record]})
     assert not check.passed
     assert [r["passed"] for r in check._subtest_results] == [True, False]
-
-
-def test_duplicate_enforcement_point_fails() -> None:
-    """The same enforcement point cannot be declared twice."""
-    assert not _check({"success": True, "enforcement_points": [_point(), _point()]}).passed
 
 
 def test_required_scope_must_be_covered() -> None:
