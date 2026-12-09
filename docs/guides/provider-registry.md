@@ -31,7 +31,7 @@ others. `fetch` checks out the whole repository, so providers can share code
 kept elsewhere in it.
 
 The registry includes a living example,
-[external-provider-example](https://github.com/abegnoche/external-provider-example):
+[external-provider-example](https://github.com/dsx-ai-factory/external-provider-example):
 one repository holding two providers, registered as `example` and `showcase`
 with `status: demo`. Both are unimplemented scaffolds that pass in demo mode
 and run weekly against the latest release. Use it as the model for your own
