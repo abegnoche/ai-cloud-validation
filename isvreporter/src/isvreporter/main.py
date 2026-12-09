@@ -208,18 +208,22 @@ def update(
         int | None,
         typer.Option("--duration-seconds", "-d", help="Test duration in seconds"),
     ] = None,
-    complete_time: Annotated[
+    end_time: Annotated[
         str | None,
         typer.Option(
-            "--complete-time",
-            help="Test completion time (ISO 8601 format, defaults to the end of the --junit-xml suites, else now)",
+            "--end-time",
+            help="Test end time (ISO 8601 format, defaults to the end of the --junit-xml suites, else now)",
         ),
+    ] = None,
+    complete_time: Annotated[
+        str | None,
+        typer.Option("--complete-time", hidden=True, help="Deprecated alias of --end-time"),
     ] = None,
     calculate_duration_from: Annotated[
         str | None,
         typer.Option(
             "--calculate-duration-from",
-            help="Calculate duration from this start time (ISO 8601 format) to the completion time",
+            help="Calculate duration from this start time (ISO 8601 format) to the end time",
         ),
     ] = None,
     log_file: Annotated[
@@ -261,6 +265,12 @@ def update(
         isvctl report update --lab-id 3 --status FAILED \\
             --log-file pytest-output.log --junit-xml junit-validation.xml
     """
+    if complete_time is not None:
+        if end_time is not None:
+            raise typer.BadParameter("Use --end-time only; --complete-time is its deprecated alias.")
+        typer.echo("Warning: --complete-time is deprecated; use --end-time.", err=True)
+        end_time = complete_time
+
     endpoint, ssa_issuer, client_id, client_secret = _get_credentials()
 
     # Get test run ID
@@ -319,16 +329,16 @@ def update(
 
     # A delayed or backfilled upload must not record the upload as the end of
     # the run: the results carry when their suites actually finished.
-    if complete_time is None and junit_content is not None:
+    if end_time is None and junit_content is not None:
         junit_end = junit_end_time(junit_content)
         if junit_end is not None:
-            complete_time = junit_end.strftime("%Y-%m-%dT%H:%M:%S+00:00")
-            typer.echo(f"Using completion time from JUnit XML: {complete_time}")
+            end_time = junit_end.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+            typer.echo(f"Using end time from JUnit XML: {end_time}")
 
     final_duration = duration_seconds
     if calculate_duration_from:
         try:
-            final_duration = calculate_duration(calculate_duration_from, complete_time)
+            final_duration = calculate_duration(calculate_duration_from, end_time)
         except ValueError as e:
             # Results are already uploaded: still close the run, and let the
             # service derive the duration from the start and completion times.
@@ -356,7 +366,7 @@ def update(
         jwt_token=jwt_token,
         status=status,
         duration_seconds=final_duration,
-        complete_time=complete_time,
+        complete_time=end_time,
         log_output=log_output,
         isv_software_version=isv_software_version,
         isv_test_version=identity.isv_test_version,

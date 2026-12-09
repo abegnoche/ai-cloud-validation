@@ -219,15 +219,39 @@ def test_duration_is_calculated_up_to_the_end_of_the_tests(_service: MagicMock, 
 
 
 @pytest.mark.usefixtures("_no_results_upload")
-def test_an_explicit_complete_time_wins(_service: MagicMock, tmp_path: Path) -> None:
+@pytest.mark.parametrize("flag", ["--end-time", "--complete-time"])
+def test_an_explicit_end_time_wins(_service: MagicMock, tmp_path: Path, flag: str) -> None:
+    """--complete-time is kept as a deprecated alias for existing CI scripts."""
     _update(
         "--junit-xml",
         str(_junit(tmp_path, "2026-11-19T08:00:01+00:00", 80)),
-        "--complete-time",
+        flag,
         "2026-11-19T09:00:00+00:00",
     )
 
     assert _service.call_args.kwargs["complete_time"] == "2026-11-19T09:00:00+00:00"
+
+
+def test_end_time_and_its_deprecated_alias_are_exclusive(_service: MagicMock) -> None:
+    result = runner.invoke(
+        app,
+        [
+            "update",
+            "--lab-id",
+            "1",
+            "--test-run-id",
+            "58",
+            "--status",
+            "SUCCESS",
+            "--end-time",
+            "2026-11-19T09:00:00+00:00",
+            "--complete-time",
+            "2026-11-19T10:00:00+00:00",
+        ],
+    )
+
+    assert result.exit_code != 0
+    _service.assert_not_called()
 
 
 @pytest.mark.usefixtures("_no_results_upload")
