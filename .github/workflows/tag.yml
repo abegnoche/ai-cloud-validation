@@ -179,7 +179,11 @@ jobs:
           ISV_CLIENT_SECRET: ${{ secrets.ISV_CLIENT_SECRET }}
         run: |
           uv sync --locked
-          uv run isvctl catalog push
+          uv run isvctl catalog push || {
+            echo "::error::Catalog push failed. A JWT token 401 usually means ISV_CLIENT_SECRET" \
+                 "rotated: refresh it in the 'staging' environment secrets, then re-run the failed jobs."
+            exit 1
+          }
 
   publish-production:
     needs: [tag, publish-staging]
@@ -205,4 +209,8 @@ jobs:
           ISV_CLIENT_SECRET: ${{ secrets.ISV_CLIENT_SECRET }}
         run: |
           uv sync --locked
-          uv run isvctl catalog push
+          uv run isvctl catalog push || {
+            echo "::error::Catalog push failed. A JWT token 401 usually means ISV_CLIENT_SECRET" \
+                 "rotated: refresh it in the 'production' environment secrets, then re-run the failed jobs."
+            exit 1
+          }
