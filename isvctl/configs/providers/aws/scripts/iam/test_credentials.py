@@ -92,6 +92,35 @@ def test_sts_identity(session: boto3.Session, result: dict) -> bool:
     return False
 
 
+def test_iam_access(session: boto3.Session, result: dict) -> None:
+    """Test authorized resource access (IAM GetUser) with retries for eventual consistency.
+
+    STS can accept a new key before IAM does, so InvalidClientTokenId is retried
+    here too. AccessDenied proves the credentials authenticate.
+
+    Args:
+        session: Boto3 session with credentials
+        result: Result dict to update with the access test outcome
+    """
+    iam = session.client("iam")
+    for attempt in range(MAX_RETRIES):
+        try:
+            iam.get_user()
+            result["tests"]["access"] = {"passed": True}
+        except ClientError as e:
+            error_code = e.response.get("Error", {}).get("Code", "")
+            if error_code == "InvalidClientTokenId" and attempt < MAX_RETRIES - 1:
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            if error_code == "AccessDenied":
+                result["tests"]["access"] = {"passed": True, "note": "Access denied (expected)"}
+            else:
+                result["tests"]["access"] = {"passed": False, "error": str(e)}
+        if attempt > 0:
+            result["tests"]["access"]["retries"] = attempt
+        return
+
+
 @handle_aws_errors
 def main() -> int:
     parser = argparse.ArgumentParser(description="Test IAM credentials")
@@ -117,17 +146,7 @@ def main() -> int:
         print(json.dumps(result, indent=2))
         return 1
 
-    # Test authorized resource access (IAM GetUser, or AccessDenied proving authz)
-    try:
-        iam = session.client("iam")
-        iam.get_user()
-        result["tests"]["access"] = {"passed": True}
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "AccessDenied":
-            # Access denied means credentials work but limited permissions
-            result["tests"]["access"] = {"passed": True, "note": "Access denied (expected)"}
-        else:
-            result["tests"]["access"] = {"passed": False, "error": str(e)}
+    test_iam_access(session, result)
 
     result["success"] = result["tests"]["identity"]["passed"] and result["tests"]["access"]["passed"]
     print(json.dumps(result, indent=2))
