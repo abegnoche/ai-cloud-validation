@@ -182,3 +182,70 @@ def test_no_catalog_means_no_provenance(_service: MagicMock) -> None:
     _update()
 
     assert _service.call_args.kwargs["isv_test_catalog_digest"] is None
+
+
+def _junit(tmp_path: Path, timestamp: str, seconds: float) -> Path:
+    path = tmp_path / "junit.xml"
+    path.write_text(f'<testsuite time="{seconds}" timestamp="{timestamp}"/>')
+    return path
+
+
+@pytest.fixture
+def _no_results_upload():
+    with patch("isvreporter.main.report_test_results"):
+        yield
+
+
+@pytest.mark.usefixtures("_no_results_upload")
+def test_a_late_upload_records_when_the_tests_finished(_service: MagicMock, tmp_path: Path) -> None:
+    """A backfilled or delayed upload must not record the upload as the end of the run."""
+    _update("--junit-xml", str(_junit(tmp_path, "2026-11-19T03:00:01-05:00", 80)))
+
+    assert _service.call_args.kwargs["complete_time"] == "2026-11-19T08:01:21+00:00"
+    # Left to the service, which derives it from the start and the end.
+    assert _service.call_args.kwargs["duration_seconds"] is None
+
+
+@pytest.mark.usefixtures("_no_results_upload")
+def test_duration_is_calculated_up_to_the_end_of_the_tests(_service: MagicMock, tmp_path: Path) -> None:
+    _update(
+        "--junit-xml",
+        str(_junit(tmp_path, "2026-11-19T08:00:01+00:00", 80)),
+        "--calculate-duration-from",
+        "2026-11-19T08:00:00Z",
+    )
+
+    assert _service.call_args.kwargs["duration_seconds"] == 81
+
+
+@pytest.mark.usefixtures("_no_results_upload")
+def test_an_explicit_complete_time_wins(_service: MagicMock, tmp_path: Path) -> None:
+    _update(
+        "--junit-xml",
+        str(_junit(tmp_path, "2026-11-19T08:00:01+00:00", 80)),
+        "--complete-time",
+        "2026-11-19T09:00:00+00:00",
+    )
+
+    assert _service.call_args.kwargs["complete_time"] == "2026-11-19T09:00:00+00:00"
+
+
+@pytest.mark.usefixtures("_no_results_upload")
+def test_a_timestamp_without_offset_falls_back_to_now(_service: MagicMock, tmp_path: Path) -> None:
+    _update("--junit-xml", str(_junit(tmp_path, "2026-11-19T08:00:01", 80)))
+
+    assert _service.call_args.kwargs["complete_time"] is None
+
+
+@pytest.mark.usefixtures("_no_results_upload")
+def test_a_bad_duration_start_still_closes_the_run(_service: MagicMock, tmp_path: Path) -> None:
+    """Calculated after the results upload, so a bad value must not leave the run STARTED."""
+    _update(
+        "--junit-xml",
+        str(_junit(tmp_path, "2026-11-19T08:00:01+00:00", 80)),
+        "--calculate-duration-from",
+        "yesterday",
+    )
+
+    _service.assert_called_once()
+    assert _service.call_args.kwargs["duration_seconds"] is None

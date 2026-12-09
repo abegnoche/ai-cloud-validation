@@ -31,6 +31,7 @@ from isvreporter.client import (
     report_test_results,
     update_test_run,
 )
+from isvreporter.junit_parser import junit_end_time
 from isvreporter.platform import get_platform_from_config, is_valid_platform, normalize_platform
 from isvreporter.version import get_version, run_identity
 
@@ -209,11 +210,17 @@ def update(
     ] = None,
     complete_time: Annotated[
         str | None,
-        typer.Option("--complete-time", help="Test completion time (ISO 8601 format, defaults to now)"),
+        typer.Option(
+            "--complete-time",
+            help="Test completion time (ISO 8601 format, defaults to the end of the --junit-xml suites, else now)",
+        ),
     ] = None,
     calculate_duration_from: Annotated[
         str | None,
-        typer.Option("--calculate-duration-from", help="Calculate duration from this start time (ISO 8601 format)"),
+        typer.Option(
+            "--calculate-duration-from",
+            help="Calculate duration from this start time (ISO 8601 format) to the completion time",
+        ),
     ] = None,
     log_file: Annotated[
         Path | None,
@@ -265,11 +272,6 @@ def update(
         )
         raise typer.Exit(1)
 
-    # Calculate duration if needed
-    final_duration = duration_seconds
-    if calculate_duration_from:
-        final_duration = calculate_duration(calculate_duration_from)
-
     # Read log file if provided
     log_output = None
     if log_file:
@@ -286,6 +288,7 @@ def update(
 
     # Upload JUnit XML test results first (if provided)
     results_upload_failed = False
+    junit_content = None
     if junit_xml:
         try:
             typer.echo(f"Reading JUnit XML: {junit_xml}")
@@ -313,6 +316,23 @@ def update(
             typer.echo("Warning: Failed to upload JUnit XML", err=True)
         except Exception as e:
             typer.echo(f"Warning: Failed to upload JUnit XML: {e}", err=True)
+
+    # A delayed or backfilled upload must not record the upload as the end of
+    # the run: the results carry when their suites actually finished.
+    if complete_time is None and junit_content is not None:
+        junit_end = junit_end_time(junit_content)
+        if junit_end is not None:
+            complete_time = junit_end.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+            typer.echo(f"Using completion time from JUnit XML: {complete_time}")
+
+    final_duration = duration_seconds
+    if calculate_duration_from:
+        try:
+            final_duration = calculate_duration(calculate_duration_from, complete_time)
+        except ValueError as e:
+            # Results are already uploaded: still close the run, and let the
+            # service derive the duration from the start and completion times.
+            typer.echo(f"Warning: Failed to calculate duration: {e}", err=True)
 
     # Read run identity from the artifact produced beside the results, not from
     # this process: the reporting step of a split flow can run on a different

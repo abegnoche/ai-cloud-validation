@@ -17,6 +17,7 @@
 
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -249,3 +250,27 @@ def parse_junit_xml(xml_path: str | Path) -> JUnitReport:
         total_skipped=total_skipped,
         total_duration_seconds=total_duration,
     )
+
+
+def junit_end_time(xml_text: str) -> datetime | None:
+    """Return when the tests in a JUnit XML document finished, in UTC.
+
+    Each suite ends at its ``timestamp`` plus its ``time``; the latest end wins.
+    A timestamp without a UTC offset is local time on an unknown machine, so that
+    suite is skipped. Returns None when no suite has a usable timestamp.
+    """
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return None
+    suites = root.findall(".//testsuite") or ([root] if root.tag == "testsuite" else [])
+    ends: list[datetime] = []
+    for suite in suites:
+        try:
+            start = datetime.fromisoformat(suite.get("timestamp", ""))
+            duration = float(suite.get("time", "0"))
+        except ValueError:
+            continue
+        if start.tzinfo is not None:
+            ends.append(start + timedelta(seconds=duration))
+    return max(ends).astimezone(UTC) if ends else None
