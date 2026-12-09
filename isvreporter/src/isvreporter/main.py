@@ -332,14 +332,14 @@ def update(
     if end_time is None and junit_content is not None:
         junit_end = junit_end_time(junit_content)
         if junit_end is not None:
-            end_time = junit_end.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+            end_time = junit_end.isoformat()
             typer.echo(f"Using end time from JUnit XML: {end_time}")
 
     final_duration = duration_seconds
     if calculate_duration_from:
         try:
             final_duration = calculate_duration(calculate_duration_from, end_time)
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             # Results are already uploaded: still close the run, and let the
             # service derive the duration from the start and completion times.
             typer.echo(f"Warning: Failed to calculate duration: {e}", err=True)

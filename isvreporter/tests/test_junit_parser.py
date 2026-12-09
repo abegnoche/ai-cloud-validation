@@ -269,6 +269,25 @@ class TestJunitEndTime:
         xml = '<testsuite time="80" timestamp="2026-11-19T20:00:03+00:00"/>'
         assert junit_end_time(xml) == datetime(2026, 11, 19, 20, 1, 23, tzinfo=UTC)
 
+    def test_nested_suites_include_the_root(self) -> None:
+        xml = """<testsuite time="3600" timestamp="2026-11-19T10:00:00+00:00">
+            <testsuite time="1" timestamp="2026-11-19T10:00:00+00:00"/>
+        </testsuite>"""
+        assert junit_end_time(xml) == datetime(2026, 11, 19, 11, 0, 0, tzinfo=UTC)
+
+    def test_fractional_seconds_are_kept(self) -> None:
+        xml = '<testsuite time="1.3" timestamp="2026-11-19T08:00:00.200+00:00"/>'
+        assert junit_end_time(xml) == datetime(2026, 11, 19, 8, 0, 1, 500000, tzinfo=UTC)
+
+    def test_unusable_duration_is_ignored(self) -> None:
+        xml = """<testsuites>
+            <testsuite time="inf" timestamp="2026-11-19T09:00:00+00:00"/>
+            <testsuite time="nan" timestamp="2026-11-19T09:00:00+00:00"/>
+            <testsuite time="1e300" timestamp="2026-11-19T09:00:00+00:00"/>
+            <testsuite time="5" timestamp="2026-11-19T08:00:00+00:00"/>
+        </testsuites>"""
+        assert junit_end_time(xml) == datetime(2026, 11, 19, 8, 0, 5, tzinfo=UTC)
+
     def test_suite_without_offset_is_ignored(self) -> None:
         xml = """<testsuites>
             <testsuite time="5" timestamp="2026-11-19T23:00:00"/>

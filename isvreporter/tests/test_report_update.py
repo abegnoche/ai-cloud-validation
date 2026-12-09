@@ -273,3 +273,19 @@ def test_a_bad_duration_start_still_closes_the_run(_service: MagicMock, tmp_path
 
     _service.assert_called_once()
     assert _service.call_args.kwargs["duration_seconds"] is None
+
+
+@pytest.mark.usefixtures("_no_results_upload")
+def test_an_end_time_without_offset_still_closes_the_run(_service: MagicMock, tmp_path: Path) -> None:
+    """An offset-less end minus an offset-aware start is a TypeError, raised after the upload."""
+    _update(
+        "--junit-xml",
+        str(_junit(tmp_path, "2026-11-19T08:00:01+00:00", 80)),
+        "--end-time",
+        "2026-11-19T09:00:00",
+        "--calculate-duration-from",
+        "2026-11-19T08:00:00Z",
+    )
+
+    _service.assert_called_once()
+    assert _service.call_args.kwargs["duration_seconds"] is None

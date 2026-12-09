@@ -15,6 +15,7 @@
 
 """JUnit XML parser for extracting test results."""
 
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -263,14 +264,13 @@ def junit_end_time(xml_text: str) -> datetime | None:
         root = ET.fromstring(xml_text)
     except ET.ParseError:
         return None
-    suites = root.findall(".//testsuite") or ([root] if root.tag == "testsuite" else [])
     ends: list[datetime] = []
-    for suite in suites:
+    for suite in root.iter("testsuite"):
         try:
             start = datetime.fromisoformat(suite.get("timestamp", ""))
             duration = float(suite.get("time", "0"))
-        except ValueError:
+            if start.tzinfo is not None and math.isfinite(duration):
+                ends.append(start + timedelta(seconds=duration))
+        except (ValueError, OverflowError):
             continue
-        if start.tzinfo is not None:
-            ends.append(start + timedelta(seconds=duration))
     return max(ends).astimezone(UTC) if ends else None
