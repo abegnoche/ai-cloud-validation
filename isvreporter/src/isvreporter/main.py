@@ -17,6 +17,7 @@
 
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -186,6 +187,23 @@ def create(
     )
 
 
+def _utc_time(value: str | None, option: str) -> datetime | None:
+    """Parse an ISO 8601 time with a UTC offset; warn and return None otherwise.
+
+    A bad time must not stop `report update` from closing the run.
+    """
+    if value is None:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None:
+        typer.echo(f"Warning: Ignoring {option} {value!r}: expected ISO 8601 with a UTC offset", err=True)
+        return None
+    return parsed
+
+
 @app.command("update")
 def update(
     lab_id: Annotated[
@@ -212,7 +230,7 @@ def update(
         str | None,
         typer.Option(
             "--end-time",
-            help="Test end time (ISO 8601 format, defaults to the end of the --junit-xml suites, else now)",
+            help="Test end time (ISO 8601 with a UTC offset, defaults to the end of the --junit-xml suites, else now)",
         ),
     ] = None,
     complete_time: Annotated[
@@ -223,7 +241,7 @@ def update(
         str | None,
         typer.Option(
             "--calculate-duration-from",
-            help="Calculate duration from this start time (ISO 8601 format) to the end time",
+            help="Calculate duration from this start time (ISO 8601 with a UTC offset) to the end time",
         ),
     ] = None,
     log_file: Annotated[
@@ -293,17 +311,36 @@ def update(
         except Exception as e:
             typer.echo(f"Warning: Failed to read log file: {e}", err=True)
 
-    # Get JWT token
-    jwt_token = get_jwt_token(ssa_issuer, client_id, client_secret)
-
-    # Upload JUnit XML test results first (if provided)
-    results_upload_failed = False
     junit_content = None
     if junit_xml:
         try:
             typer.echo(f"Reading JUnit XML: {junit_xml}")
             junit_content = junit_xml.read_text()
+        except FileNotFoundError:
+            typer.echo(f"Warning: JUnit XML file not found: {junit_xml}", err=True)
+        except Exception as e:
+            typer.echo(f"Warning: Failed to read JUnit XML: {e}", err=True)
 
+    # Settled before anything is uploaded, so no input below can stop the run
+    # from being closed. A delayed or backfilled upload must not record the
+    # upload as the end of the run: the results carry when their suites finished.
+    end = _utc_time(end_time, "--end-time")
+    if end is None and junit_content is not None:
+        end = junit_end_time(junit_content)
+        if end is not None:
+            typer.echo(f"Using end time from JUnit XML: {end.isoformat()}")
+
+    final_duration = duration_seconds
+    if _utc_time(calculate_duration_from, "--calculate-duration-from") is not None:
+        final_duration = calculate_duration(calculate_duration_from, end and end.isoformat())
+
+    # Get JWT token
+    jwt_token = get_jwt_token(ssa_issuer, client_id, client_secret)
+
+    # Upload JUnit XML test results first (if provided)
+    results_upload_failed = False
+    if junit_content is not None:
+        try:
             report_test_results(
                 endpoint=endpoint,
                 lab_id=lab_id,
@@ -311,8 +348,6 @@ def update(
                 jwt_token=jwt_token,
                 junit_xml=junit_content,
             )
-        except FileNotFoundError:
-            typer.echo(f"Warning: JUnit XML file not found: {junit_xml}", err=True)
         except SystemExit:
             # report_test_results exits the process on an HTTP or network
             # failure, and SystemExit is not an Exception, so it used to travel
@@ -326,23 +361,6 @@ def update(
             typer.echo("Warning: Failed to upload JUnit XML", err=True)
         except Exception as e:
             typer.echo(f"Warning: Failed to upload JUnit XML: {e}", err=True)
-
-    # A delayed or backfilled upload must not record the upload as the end of
-    # the run: the results carry when their suites actually finished.
-    if end_time is None and junit_content is not None:
-        junit_end = junit_end_time(junit_content)
-        if junit_end is not None:
-            end_time = junit_end.isoformat()
-            typer.echo(f"Using end time from JUnit XML: {end_time}")
-
-    final_duration = duration_seconds
-    if calculate_duration_from:
-        try:
-            final_duration = calculate_duration(calculate_duration_from, end_time)
-        except (ValueError, TypeError) as e:
-            # Results are already uploaded: still close the run, and let the
-            # service derive the duration from the start and completion times.
-            typer.echo(f"Warning: Failed to calculate duration: {e}", err=True)
 
     # Read run identity from the artifact produced beside the results, not from
     # this process: the reporting step of a split flow can run on a different
@@ -366,7 +384,7 @@ def update(
         jwt_token=jwt_token,
         status=status,
         duration_seconds=final_duration,
-        complete_time=end_time,
+        complete_time=end and end.isoformat(),
         log_output=log_output,
         isv_software_version=isv_software_version,
         isv_test_version=identity.isv_test_version,
