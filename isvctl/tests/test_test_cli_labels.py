@@ -22,6 +22,7 @@ from typing import Any, ClassVar
 from unittest.mock import Mock
 
 import pytest
+import yaml
 from isvtest.core.ssh import LocalExecutor
 from isvtest.validations import bm_cpu_readiness
 from typer.testing import CliRunner
@@ -118,6 +119,39 @@ class _FakeOrchestrator:
             success=True,
             phases=[PhaseResult(phase=Phase.TEST, success=True, message="ok")],
         )
+
+
+def test_test_run_records_command_files_and_merged_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The run record names every file read (imports included); the merged config goes to run-config.yaml.
+
+    Secrets are masked in the command line and in the merged config.
+    """
+    _write_suite(tmp_path, "k8s.yaml", ["kubernetes"], "SampleCheck")
+    config = _write_provider_config(tmp_path, "acme", "k8s.yaml", "k8s.yaml", "kubernetes")
+    output_dir = tmp_path / "_output"
+    output_dir.mkdir()
+    _FakeOrchestrator.captured = {}
+    monkeypatch.setattr(test_cli, "Orchestrator", _FakeOrchestrator)
+    monkeypatch.setattr(test_cli, "get_output_dir", lambda: output_dir)
+    argv = ["isvctl", "test", "run", "-f", str(config), "--set", "context.api_key=hunter2", "--set=context.region=r1"]
+    monkeypatch.setattr(test_cli.sys, "argv", argv)
+
+    result = runner.invoke(test_cli.app, ["run", *argv[3:], "--no-upload", "--junitxml", str(tmp_path / "j.xml")])
+
+    assert result.exit_code == 0, result.output
+    record = _FakeOrchestrator.captured["run_record"]
+    assert "hunter2" not in record["command"]
+    assert "context.api_key=***" in record["command"]
+    assert "--set=context.region=r1" in record["command"]
+    assert [Path(p).name for p in record["config_files"]] == ["k8s.yaml", "k8s.yaml"]
+    assert Path(record["config_files"][1]).parent.name == "suites"
+    assert list(record) == ["command", "config_files"]
+    assert f"Command: {record['command']}" in result.output
+    run_config = yaml.safe_load((output_dir / "run-config.yaml").read_text())
+    assert run_config["context"] == {"api_key": "***", "region": "r1"}
+    assert "SampleCheck" in run_config["tests"]["validations"]["sample"]["checks"]
+    assert "import" not in run_config
+    assert "run-config.yaml" in result.output
 
 
 @pytest.mark.parametrize("enabled", [True, False])

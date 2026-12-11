@@ -424,6 +424,7 @@ class Orchestrator:
         self._skipped_steps: set[str] = set()
         self._step_output_path: Path | None = None
         self._step_records: dict[str, dict[str, Any]] = {}
+        self._run_record: dict[str, Any] | None = None
 
     def run(
         self,
@@ -436,6 +437,7 @@ class Orchestrator:
         verbose: bool = False,
         junitxml: str | None = None,
         step_output_path: str | None = None,
+        run_record: dict[str, Any] | None = None,
     ) -> OrchestratorResult:
         """Run the test lifecycle.
 
@@ -453,6 +455,8 @@ class Orchestrator:
             junitxml: Path to write JUnit XML report for validations
             step_output_path: Path to write each step's redacted output, rewritten
                 as steps finish so an interrupted run keeps what already ran
+            run_record: What produced the run (redacted command line, config files
+                read), written as ``run`` at the top of the step-output file
 
         Returns:
             OrchestratorResult with phase results
@@ -469,6 +473,7 @@ class Orchestrator:
         self._junitxml = junitxml
         self._step_output_path = Path(step_output_path) if step_output_path else None
         self._step_records = {}
+        self._run_record = run_record
         self._write_step_outputs()
 
         platform = self._detect_platform()
@@ -947,7 +952,11 @@ class Orchestrator:
         tmp_path = self._step_output_path.with_name(f"{self._step_output_path.name}.tmp")
         try:
             self._step_output_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path.write_text(json.dumps({"steps": list(self._step_records.values())}, indent=2))
+            document: dict[str, Any] = {}
+            if self._run_record is not None:
+                document["run"] = self._run_record
+            document["steps"] = list(self._step_records.values())
+            tmp_path.write_text(json.dumps(document, indent=2))
             tmp_path.replace(self._step_output_path)
         except OSError as e:
             logger.warning(f"Failed to write step outputs to {self._step_output_path}: {e}")

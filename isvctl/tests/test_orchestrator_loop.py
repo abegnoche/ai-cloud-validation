@@ -781,6 +781,26 @@ class TestStepOutputFile:
         """Return the file's step records keyed by step name, in file order."""
         return {record["name"]: record for record in json.loads(path.read_text())["steps"]}
 
+    def test_run_record_heads_the_file_from_the_start(self, tmp_path: Path) -> None:
+        """The run record is written before any step, so even an empty or interrupted run carries it."""
+        config = RunConfig(
+            commands={
+                "kubernetes": PlatformCommands(
+                    phases=["setup"],
+                    steps=[StepConfig(name="alpha", command="echo", args=[self._OK], phase="setup")],
+                )
+            },
+            tests=ValidationConfig(capability="kubernetes"),
+        )
+        path = tmp_path / "junit-steps.json"
+        run_record = {"command": "isvctl test run -f a.yaml", "config_files": ["a.yaml"]}
+
+        Orchestrator(config).run(phases=[Phase.SETUP], step_output_path=str(path), run_record=run_record)
+
+        document = json.loads(path.read_text())
+        assert list(document) == ["run", "steps"]
+        assert document["run"] == run_record
+
     def test_failed_setup_records_outcomes_reasons_and_redacted_output(self, tmp_path: Path) -> None:
         """Ran, skipped and never-run steps all appear, with secrets masked in output and stdout."""
         output = json.dumps({"success": True, "platform": "kubernetes", "password": "hunter2", "count": 3})

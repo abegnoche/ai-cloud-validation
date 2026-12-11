@@ -128,7 +128,14 @@ Next to the JUnit report (`_output/junit-validation.xml` by default), each run w
 `junit-validation-steps.json`: every step of the requested phases with its phase, status
 (`passed`, `failed`, `skipped` or `not_run`, with the reason for the last two), exit code,
 and parsed JSON output, or its raw stdout when that is not JSON. The file is rewritten as
-each step finishes, so an interrupted run keeps the steps that already ran. When the run
+each step finishes, so an interrupted run keeps the steps that already ran. A `run` block at
+the top of the file records what produced the run: the command line and every configuration
+file read (in load order, `import:`ed suites included). The merged configuration, after
+imports and `--set` overrides but before templates are rendered, is written to
+`_output/run-config.yaml` with secrets masked; it is written before schema validation, so a
+configuration that fails validation can still be inspected. The command line, the file list
+and the path of `run-config.yaml` are also printed at the start of
+`_output/pytest-output.log`. When the run
 reports to the ISV Lab Service, the file is uploaded with the results, so each verdict can be
 traced back to the values it was based on. With `isvctl test run -v`, each step's output is
 also printed after its phase's checks. Redaction masks values whose key names look like
