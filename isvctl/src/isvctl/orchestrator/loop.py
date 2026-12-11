@@ -32,8 +32,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from isvtest.core.composite import WIRING_KEYS
 from isvtest.core.resolution import (
     DECLARABLE_CAPABILITIES,
+    INJECTED_PARAMS,
     ErrorReason,
     ResolvedEntry,
     SkipReason,
@@ -331,7 +333,7 @@ def _step_record(
 
 
 # The step's output is already under ``steps``; the rest is wiring metadata, not settings.
-_CHECK_RECORD_OMITTED_PARAMS = frozenset({"step_output", "_category", "test_id", "labels", "description"})
+_CHECK_RECORD_OMITTED_PARAMS = INJECTED_PARAMS | WIRING_KEYS
 
 
 def _check_record(entry: ResolvedEntry) -> dict[str, Any]:
@@ -450,7 +452,7 @@ class Orchestrator:
         self._skipped_steps: set[str] = set()
         self._evidence_path: Path | None = None
         self._step_records: dict[str, dict[str, Any]] = {}
-        self._resolved_checks: dict[int, ResolvedEntry] = {}
+        self._check_records: dict[int, dict[str, Any]] = {}
         self._run_record: dict[str, Any] | None = None
 
     def run(
@@ -500,6 +502,7 @@ class Orchestrator:
         self._junitxml = junitxml
         self._evidence_path = Path(evidence_path) if evidence_path else None
         self._step_records = {}
+        self._check_records = {}
         self._run_record = run_record
         self._write_evidence()
 
@@ -633,7 +636,7 @@ class Orchestrator:
             step_phase = (step.phase or "setup").lower()
             self.context.set_step_phase(step.name, step_phase)
 
-        self._resolved_checks = {}
+        resolved_validations_by_index: dict[int, ResolvedEntry] = {}
 
         exclude_labels: list[str] = []
         exclude_tests: list[str] = []
@@ -738,7 +741,8 @@ class Orchestrator:
                 phase_entry_indexes = [
                     index
                     for index, entry in enumerate(validation_entries)
-                    if index not in self._resolved_checks and get_entry_phase(entry, step_phases_snapshot) == phase_name
+                    if index not in resolved_validations_by_index
+                    and get_entry_phase(entry, step_phases_snapshot) == phase_name
                 ]
                 phase_entries = [validation_entries[index] for index in phase_entry_indexes]
                 resolved_phase_entries = self._resolve_validation_entries(
@@ -791,7 +795,8 @@ class Orchestrator:
                     for resolved_entry in resolved_phase_entries
                 ]
                 for index, resolved_entry in zip(phase_entry_indexes, terminal_phase_entries, strict=True):
-                    self._resolved_checks[index] = resolved_entry
+                    resolved_validations_by_index[index] = resolved_entry
+                    self._check_records[index] = _check_record(resolved_entry)
                 self._write_evidence()
 
                 phase_validations = [_resolved_entry_to_result_dict(entry) for entry in terminal_phase_entries]
@@ -807,7 +812,9 @@ class Orchestrator:
                 self._print_step_outputs(phase_steps)
 
             remaining_entries = [
-                (index, entry) for index, entry in enumerate(validation_entries) if index not in self._resolved_checks
+                (index, entry)
+                for index, entry in enumerate(validation_entries)
+                if index not in resolved_validations_by_index
             ]
             if remaining_entries:
                 terminal_remaining = self._resolve_remaining_validation_entries(
@@ -819,7 +826,8 @@ class Orchestrator:
                     config_phases,
                 )
                 for index, resolved_entry in terminal_remaining:
-                    self._resolved_checks[index] = resolved_entry
+                    resolved_validations_by_index[index] = resolved_entry
+                    self._check_records[index] = _check_record(resolved_entry)
                 self._write_evidence()
                 if junit_tmpdir:
                     step_phases_for_unexecuted = self.context.get_all_step_phases()
@@ -850,7 +858,7 @@ class Orchestrator:
             success=overall_success,
             phases=phase_results,
             inventory=self.context.get_accumulated_context().get("steps", {}),
-            validations=[self._resolved_checks[index] for index in sorted(self._resolved_checks)],
+            validations=[resolved_validations_by_index[index] for index in sorted(resolved_validations_by_index)],
         )
 
     def _create_phase_result(
@@ -982,7 +990,7 @@ class Orchestrator:
             if self._run_record is not None:
                 document["run"] = self._run_record
             document["steps"] = list(self._step_records.values())
-            document["checks"] = [_check_record(self._resolved_checks[i]) for i in sorted(self._resolved_checks)]
+            document["checks"] = [self._check_records[i] for i in sorted(self._check_records)]
             tmp_path.write_text(json.dumps(document, indent=2))
             tmp_path.replace(self._evidence_path)
         except OSError as e:

@@ -263,7 +263,7 @@ def test_validation(
                 "message": skip_reason,
                 "category": category,
                 "duration": 0.0,
-                "values": dict(validation._values),
+                "values": validation.recorded_values,
             }
         )
         raise

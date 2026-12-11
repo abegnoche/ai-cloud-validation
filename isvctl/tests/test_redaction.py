@@ -84,6 +84,16 @@ class TestMaskSensitiveArgs:
         result = mask_sensitive_args(parts)
         assert "eyJhbGciOiJSUzI1NiJ9" not in result
 
+    def test_masks_set_assignments_by_dotted_key(self) -> None:
+        """In --set the secret's name is in the value; any sensitive key segment masks it."""
+        parts = ["helm", "--set", "auth.password=P1", "--set=context.api_key.primary=P2", "--set", "region=r1"]
+        result = mask_sensitive_args(parts)
+        assert "P1" not in result
+        assert "P2" not in result
+        assert f"auth.password={REDACTED}" in result
+        assert f"--set=context.api_key.primary={REDACTED}" in result
+        assert "region=r1" in result
+
 
 # ---------------------------------------------------------------------------
 # is_sensitive_key / redact_dict

@@ -38,6 +38,7 @@ from isvctl.cli import setup_logging
 from isvctl.cli.common import (
     OUTPUT_DIR_NAME,
     apply_user_config,
+    display_path,
     get_output_dir,
     print_error,
     print_progress,
@@ -62,7 +63,7 @@ from isvctl.config.suite_resolution import (
     select_suite,
 )
 from isvctl.orchestrator.loop import Orchestrator, Phase, _has_explicit_pytest_selection
-from isvctl.redaction import REDACTED, is_sensitive_key, mask_sensitive_args, redact_dict
+from isvctl.redaction import mask_sensitive_args, redact_dict
 from isvctl.reporting import check_upload_credentials, create_test_run, get_environment_config, update_test_run
 
 logger = logging.getLogger(__name__)
@@ -198,36 +199,12 @@ def _reported_capability(config: RunConfig, capability_context: str | None) -> s
     return capability_context
 
 
-def _display_path(path: Path) -> str:
-    """Show a path relative to the working directory when it is under it."""
-    resolved = path.resolve()
-    try:
-        return str(resolved.relative_to(Path.cwd()))
-    except ValueError:
-        return str(resolved)
-
-
-def _mask_set_value(assignment: str) -> str:
-    """Mask the value of a ``--set dotted.key=value`` whose last key segment is sensitive."""
-    key, sep, _ = assignment.partition("=")
-    if sep and is_sensitive_key(key.rsplit(".", 1)[-1]):
-        return f"{key}={REDACTED}"
-    return assignment
-
-
 def _run_record(argv: list[str], config_files: list[Path]) -> dict[str, Any]:
     """Describe what produced a run: the command line (secrets masked) and the files read."""
     command = [Path(argv[0]).name, *argv[1:]] if argv else []
-    # In `--set key=value` the sensitive name is in the value, which mask_sensitive_args
-    # does not look at.
-    for i, part in enumerate(command):
-        if i > 0 and command[i - 1] == "--set":
-            command[i] = _mask_set_value(part)
-        elif part.startswith("--set="):
-            command[i] = "--set=" + _mask_set_value(part.removeprefix("--set="))
     return {
         "command": mask_sensitive_args(command),
-        "config_files": list(dict.fromkeys(_display_path(p) for p in config_files)),
+        "config_files": list(dict.fromkeys(display_path(p) for p in config_files)),
     }
 
 
@@ -513,8 +490,8 @@ def run(
     checked_providers = set(providers)
     loaded_config_files: list[Path] = []
 
-    def check_provider_config(path: Path) -> None:
-        """Apply registry policy once per provider, including those reached through imports."""
+    def on_config_load(path: Path) -> None:
+        """Record each config file read and apply registry policy once per provider, imports included."""
         loaded_config_files.append(path)
         name = external_provider_for_path(path, CONFIGS_ROOT)
         if name is not None and name not in checked_providers:
@@ -602,9 +579,7 @@ def run(
 
     # Load and merge YAML files (resolving import: directives)
     try:
-        merged_config = merge_yaml_files(
-            [str(p) for p in config_files], set_values or [], on_load=check_provider_config
-        )
+        merged_config = merge_yaml_files([str(p) for p in config_files], set_values or [], on_load=on_config_load)
     except Exception as e:
         print_error(f"Failed to load configuration: {e}")
         raise typer.Exit(code=1)
@@ -743,7 +718,7 @@ def run(
             print_progress("Configuration files (in load order, imports included):")
             for config_path in run_record["config_files"]:
                 print_progress(f"  {config_path}")
-            print_progress(f"Merged configuration (secrets masked): {_display_path(run_config_path)}")
+            print_progress(f"Merged configuration (secrets masked): {display_path(run_config_path)}")
             result = orchestrator.run(
                 phases=phases,
                 extra_pytest_args=extra_pytest_args,

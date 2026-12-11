@@ -296,13 +296,18 @@ class BaseValidation(ABC):
             "description": self.description,
             "subtests": self._subtest_results,
             "error_reason": error_reason,
-            "values": dict(self._values),
+            "values": self.recorded_values,
         }
 
     @property
     def passed(self) -> bool:
         """Return whether the validation passed."""
         return self._passed
+
+    @property
+    def recorded_values(self) -> dict[str, Any]:
+        """Return a copy of the values recorded with ``record()``."""
+        return dict(self._values)
 
     @property
     def message(self) -> str:
