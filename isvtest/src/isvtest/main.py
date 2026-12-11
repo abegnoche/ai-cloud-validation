@@ -231,6 +231,7 @@ def _result_to_resolved_entry(entry: ResolvedEntry, result: dict[str, Any]) -> R
         failed=int(raw_subtests.get("failed", 0)),
         skipped=int(raw_subtests.get("skipped", 0)),
     )
+    values = dict(result.get("values") or {})
     if result.get("skipped"):
         return ResolvedEntry(
             entry=entry.entry,
@@ -240,6 +241,7 @@ def _result_to_resolved_entry(entry: ResolvedEntry, result: dict[str, Any]) -> R
             message=message,
             duration_seconds=duration,
             subtest_summary=subtest_summary,
+            values=values,
         )
     if result.get("passed", False):
         return ResolvedEntry(
@@ -249,6 +251,7 @@ def _result_to_resolved_entry(entry: ResolvedEntry, result: dict[str, Any]) -> R
             message=message,
             duration_seconds=duration,
             subtest_summary=subtest_summary,
+            values=values,
         )
     if result.get("error_reason") == ErrorReason.RUNTIME_EXCEPTION.value:
         return ResolvedEntry(
@@ -259,6 +262,7 @@ def _result_to_resolved_entry(entry: ResolvedEntry, result: dict[str, Any]) -> R
             message=message,
             duration_seconds=duration,
             subtest_summary=subtest_summary,
+            values=values,
         )
     return ResolvedEntry(
         entry=entry.entry,
@@ -267,6 +271,7 @@ def _result_to_resolved_entry(entry: ResolvedEntry, result: dict[str, Any]) -> R
         message=message,
         duration_seconds=duration,
         subtest_summary=subtest_summary,
+        values=values,
     )
 
 

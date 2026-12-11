@@ -416,11 +416,14 @@ def run(
             help="Path to write JUnit XML test report",
         ),
     ] = Path(OUTPUT_DIR_NAME) / "junit-validation.xml",
-    step_output: Annotated[
+    evidence: Annotated[
         bool,
         typer.Option(
-            "--step-output/--no-step-output",
-            help="Write each step's redacted output next to the JUnit report, as <report name>-steps.json",
+            "--evidence/--no-evidence",
+            help=(
+                "Write the evidence behind the results (each step's output, each check's params and values, "
+                "redacted) next to the JUnit report, as <report name>-evidence.json"
+            ),
         ),
     ] = True,
     color: Annotated[
@@ -575,7 +578,7 @@ def run(
                 verbose=verbose,
                 no_user_config=no_user_config,
                 junitxml=_junitxml_for_discovered_config(junitxml, match, len(matches)),
-                step_output=step_output,
+                evidence=evidence,
                 color=color,
                 no_upload=no_upload,
                 lab_id=lab_id,
@@ -724,7 +727,7 @@ def run(
     orchestrator = Orchestrator(config, working_dir=effective_working_dir)
     output_dir = get_output_dir()
     log_file_path = output_dir / "pytest-output.log"
-    step_output_path = junitxml.with_name(f"{junitxml.stem}-steps.json") if step_output else None
+    evidence_path = junitxml.with_name(f"{junitxml.stem}-evidence.json") if evidence else None
 
     # Build test catalog early so it runs inside the TeeWriter context
     # (avoids logging errors from stale stream references after the log file closes)
@@ -749,7 +752,7 @@ def run(
                 capability=capability_context,
                 verbose=verbose,
                 junitxml=str(junitxml),
-                step_output_path=str(step_output_path) if step_output_path else None,
+                evidence_path=str(evidence_path) if evidence_path else None,
                 run_record=run_record,
             )
             try:
@@ -791,7 +794,7 @@ def run(
             log_file=log_file_path if log_file_path.exists() else None,
             isv_software_version=isv_software_version,
             catalog_document=test_catalog_document,
-            step_outputs_file=step_output_path,
+            evidence_file=evidence_path,
         ):
             print_progress(typer.style("[OK]", fg=typer.colors.GREEN) + " Test results uploaded successfully")
         else:
@@ -885,8 +888,8 @@ def run(
                     )
 
     typer.echo("-" * 60)
-    if step_output_path and step_output_path.exists():
-        typer.echo(f"See each step's detailed outputs in: {step_output_path}")
+    if evidence_path and evidence_path.exists():
+        typer.echo(f"Evidence behind these results (step outputs, check params and values): {evidence_path}")
     if result.success:
         status = typer.style("[PASS]", fg=typer.colors.GREEN)
         typer.echo(f"{status} All phases completed successfully")

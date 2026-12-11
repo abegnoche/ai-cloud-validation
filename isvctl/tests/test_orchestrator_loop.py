@@ -771,8 +771,8 @@ EOF
         assert cases["ProbeFieldPresentCheck"].find("error").attrib["type"] == "template_render_failed"
 
 
-class TestStepOutputFile:
-    """The step-output file records every requested step, including the ones that never ran."""
+class TestEvidenceFile:
+    """The evidence file records every requested step and every check, including the ones that never ran."""
 
     _OK = json.dumps({"success": True, "platform": "kubernetes"})
 
@@ -792,13 +792,13 @@ class TestStepOutputFile:
             },
             tests=ValidationConfig(capability="kubernetes"),
         )
-        path = tmp_path / "junit-steps.json"
+        path = tmp_path / "junit-evidence.json"
         run_record = {"command": "isvctl test run -f a.yaml", "config_files": ["a.yaml"]}
 
-        Orchestrator(config).run(phases=[Phase.SETUP], step_output_path=str(path), run_record=run_record)
+        Orchestrator(config).run(phases=[Phase.SETUP], evidence_path=str(path), run_record=run_record)
 
         document = json.loads(path.read_text())
-        assert list(document) == ["run", "steps"]
+        assert list(document) == ["run", "steps", "checks"]
         assert document["run"] == run_record
 
     def test_failed_setup_records_outcomes_reasons_and_redacted_output(self, tmp_path: Path) -> None:
@@ -821,9 +821,9 @@ class TestStepOutputFile:
             },
             tests=ValidationConfig(capability="kubernetes"),
         )
-        path = tmp_path / "junit-steps.json"
+        path = tmp_path / "junit-evidence.json"
 
-        Orchestrator(config).run(step_output_path=str(path))
+        Orchestrator(config).run(evidence_path=str(path))
 
         records = self._records(path)
         assert list(records) == ["alpha", "bravo", "charlie", "delta", "foxtrot", "golf"]
@@ -868,10 +868,10 @@ class TestStepOutputFile:
             return execute_step(self, step, context)
 
         monkeypatch.setattr(StepExecutor, "_execute_step", interrupt_at_bravo)
-        path = tmp_path / "junit-steps.json"
+        path = tmp_path / "junit-evidence.json"
 
         with pytest.raises(KeyboardInterrupt):
-            Orchestrator(config).run(phases=[Phase.SETUP], step_output_path=str(path))
+            Orchestrator(config).run(phases=[Phase.SETUP], evidence_path=str(path))
 
         records = self._records(path)
         assert records["alpha"]["status"] == "passed"
@@ -899,6 +899,69 @@ class TestStepOutputFile:
         assert ('"retries": 3' in stderr) is verbose
         assert "hunter2" not in stderr
 
+    def test_checks_record_outcome_step_and_redacted_values(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every check appears in config order, with its step, rendered params and recorded values."""
+
+        def run_pytest(entries: list[ResolvedEntry], **kwargs: Any) -> tuple[int, list[ResolvedEntry]]:
+            """Pass each check, recording a value and a secret."""
+            values = {"compute_capability": "8.6", "password": "hunter2"}
+            return 0, [replace(entry, state=State.PASSED, message="ok", values=values) for entry in entries]
+
+        monkeypatch.setattr("isvctl.orchestrator.loop.run_validations_via_pytest", run_pytest)
+        config = RunConfig(
+            commands={
+                "kubernetes": PlatformCommands(
+                    phases=["setup"],
+                    steps=[StepConfig(name="alpha", command="echo", args=[self._OK], phase="setup")],
+                )
+            },
+            tests=ValidationConfig(
+                capability="kubernetes",
+                validations={
+                    "setup_checks": {
+                        "step": "alpha",
+                        "checks": {
+                            "K8sNodeCountCheck": {
+                                "test_id": "K8S01-01",
+                                "platform": "{{ steps.alpha.platform }}",
+                                "api_key": "hunter2",
+                            }
+                        },
+                    },
+                    "later": {"phase": "teardown", "checks": {"K8sNodeReadyCheck": {}}},
+                },
+            ),
+        )
+        path = tmp_path / "junit-evidence.json"
+
+        Orchestrator(config).run(phases=[Phase.SETUP], evidence_path=str(path))
+
+        checks = json.loads(path.read_text())["checks"]
+        assert checks == [
+            {
+                "name": "K8sNodeCountCheck",
+                "category": "setup_checks",
+                "step": "alpha",
+                "status": "passed",
+                "reason": None,
+                "message": "ok",
+                "params": {"platform": "kubernetes", "api_key": "***"},
+                "values": {"compute_capability": "8.6", "password": "***"},
+            },
+            {
+                "name": "K8sNodeReadyCheck",
+                "category": "later",
+                "step": None,
+                "status": "skipped",
+                "reason": "phase_not_requested",
+                "message": "phase 'teardown' was not requested",
+                "params": None,
+                "values": {},
+            },
+        ]
+
     def test_steps_of_unrequested_phases_are_left_out(self, tmp_path: Path) -> None:
         """A standalone teardown records only the teardown steps."""
         config = RunConfig(
@@ -912,9 +975,9 @@ class TestStepOutputFile:
             },
             tests=ValidationConfig(capability="kubernetes"),
         )
-        path = tmp_path / "junit-steps.json"
+        path = tmp_path / "junit-evidence.json"
 
-        Orchestrator(config).run(phases=[Phase.TEARDOWN], step_output_path=str(path))
+        Orchestrator(config).run(phases=[Phase.TEARDOWN], evidence_path=str(path))
 
         assert list(self._records(path)) == ["golf"]
 

@@ -124,23 +124,37 @@ isvctl test run -f isvctl/configs/suites/k8s.yaml --dry-run
 isvctl test run -f isvctl/configs/suites/k8s.yaml -- -v -s --tb=short
 ```
 
+#### Evidence and run configuration
+
 Next to the JUnit report (`_output/junit-validation.xml` by default), each run writes
-`junit-validation-steps.json`: every step of the requested phases with its phase, status
-(`passed`, `failed`, `skipped` or `not_run`, with the reason for the last two), exit code,
-and parsed JSON output, or its raw stdout when that is not JSON. The file is rewritten as
-each step finishes, so an interrupted run keeps the steps that already ran. A `run` block at
-the top of the file records what produced the run: the command line and every configuration
-file read (in load order, `import:`ed suites included). The merged configuration, after
-imports and `--set` overrides but before templates are rendered, is written to
-`_output/run-config.yaml` with secrets masked; it is written before schema validation, so a
-configuration that fails validation can still be inspected. The command line, the file list
-and the path of `run-config.yaml` are also printed at the start of
-`_output/pytest-output.log`. When the run
-reports to the ISV Lab Service, the file is uploaded with the results, so each verdict can be
-traced back to the values it was based on. With `isvctl test run -v`, each step's output is
-also printed after its phase's checks. Redaction masks values whose key names look like
+`junit-validation-evidence.json`, the evidence behind the results:
+
+- `run`: the command line and every configuration file read, in load order with
+  `import:`ed suites included.
+- `steps`: every step of the requested phases with its phase, status (`passed`, `failed`,
+  `skipped` or `not_run`, with the reason for the last two), exit code, and parsed JSON
+  output, or its raw stdout when that is not JSON.
+- `checks`: every check in config order with its category, the step it reads (if any), its
+  status (`passed`, `failed`, `skipped` or `error`, with the reason for the last two), its
+  message, the parameters it ran with after templates were rendered (`null` when it was
+  resolved without rendering, e.g. excluded by label), and the values it recorded with
+  `self.record(name, value)`.
+
+The file is rewritten as each step and each phase's checks finish, so an interrupted run
+keeps what already ran. When the run reports to the ISV Lab Service, the file is uploaded
+with the results, so each verdict can be traced back to the values it was based on. Pass
+`--no-evidence` to skip it. With `isvctl test run -v`, each step's output is also printed
+after its phase's checks.
+
+The merged configuration, after imports and `--set` overrides but before templates are
+rendered, is written to `_output/run-config.yaml`. It is written before schema validation,
+so a configuration that fails validation can still be inspected. The command line, the
+file list and the path of `run-config.yaml` are also printed at the start of
+`_output/pytest-output.log`.
+
+Secrets are masked in all of these. Redaction masks values whose key names look like
 secrets (`password`, `api_key`, `auth_token`, ...); it does not inspect the values
-themselves. Pass `--no-step-output` to skip the file.
+themselves.
 
 ### Merge Multiple Configs
 

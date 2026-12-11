@@ -155,20 +155,18 @@ def test_test_run_records_command_files_and_merged_config(monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-def test_test_run_places_step_outputs_next_to_junit(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, enabled: bool
-) -> None:
-    """The step-output file is named after the JUnit report, unless --no-step-output is passed."""
+def test_test_run_places_evidence_next_to_junit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, enabled: bool) -> None:
+    """The evidence file is named after the JUnit report, unless --no-evidence is passed."""
     config = _write_config(tmp_path)
     _FakeOrchestrator.captured = {}
     monkeypatch.setattr(test_cli, "Orchestrator", _FakeOrchestrator)
     args = ["run", "-f", str(config), "--no-upload", "--junitxml", str(tmp_path / "junit-k8s.xml")]
 
-    result = runner.invoke(test_cli.app, args if enabled else [*args, "--no-step-output"])
+    result = runner.invoke(test_cli.app, args if enabled else [*args, "--no-evidence"])
 
     assert result.exit_code == 0, result.output
-    expected = str(tmp_path / "junit-k8s-steps.json") if enabled else None
-    assert _FakeOrchestrator.captured["step_output_path"] == expected
+    expected = str(tmp_path / "junit-k8s-evidence.json") if enabled else None
+    assert _FakeOrchestrator.captured["evidence_path"] == expected
 
 
 def test_test_run_forwards_label_filters(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

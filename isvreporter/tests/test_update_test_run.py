@@ -42,13 +42,13 @@ def _sent_payload(mock_urlopen: MagicMock, **kwargs: Any) -> dict[str, Any]:
     return json.loads(mock_urlopen.call_args[0][0].data.decode())
 
 
-@pytest.mark.parametrize("step_outputs", [{"steps": [{"name": "create_user", "status": "passed"}]}, None])
+@pytest.mark.parametrize("evidence", [{"steps": [{"name": "create_user", "status": "passed"}], "checks": []}, None])
 @patch("isvreporter.client.urlopen")
-def test_step_outputs_are_sent_only_when_given(mock_urlopen: MagicMock, step_outputs: dict[str, Any] | None) -> None:
-    """The step-output document travels as stepOutputs; without one the field is omitted."""
-    payload = _sent_payload(mock_urlopen, step_outputs=step_outputs)
+def test_evidence_is_sent_only_when_given(mock_urlopen: MagicMock, evidence: dict[str, Any] | None) -> None:
+    """The evidence document travels as evidence; without one the field is omitted."""
+    payload = _sent_payload(mock_urlopen, evidence=evidence)
 
-    if step_outputs is None:
-        assert "stepOutputs" not in payload
+    if evidence is None:
+        assert "evidence" not in payload
     else:
-        assert payload["stepOutputs"] == step_outputs
+        assert payload["evidence"] == evidence

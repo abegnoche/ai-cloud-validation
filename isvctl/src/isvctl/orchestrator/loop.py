@@ -299,7 +299,7 @@ def _step_record(
     reason: str | None = None,
     result: StepResult | None = None,
 ) -> dict[str, Any]:
-    """Build the step-output file entry for one step, redacting what it printed.
+    """Build the evidence file entry for one step, redacting what it printed.
 
     ``status`` is ``passed``/``failed`` for a step that ran, ``skipped`` for a
     step switched off by config or capability, and ``not_run`` otherwise.
@@ -328,6 +328,32 @@ def _step_record(
             schema_errors=result.schema_errors,
         )
     return record
+
+
+# The step's output is already under ``steps``; the rest is wiring metadata, not settings.
+_CHECK_RECORD_OMITTED_PARAMS = frozenset({"step_output", "_category", "test_id", "labels", "description"})
+
+
+def _check_record(entry: ResolvedEntry) -> dict[str, Any]:
+    """Build the evidence file entry for one check, redacting its message, params and values.
+
+    ``params`` is what the check was configured with after templates were rendered,
+    or ``None`` when it was resolved without rendering (e.g. excluded by label).
+    """
+    reason = entry.skip_reason or entry.error_reason
+    params = None
+    if entry.rendered_params is not None:
+        params = {k: v for k, v in entry.rendered_params.items() if k not in _CHECK_RECORD_OMITTED_PARAMS}
+    return {
+        "name": entry.entry.name,
+        "category": entry.entry.category,
+        "step": entry.entry.step,
+        "status": entry.state.value if entry.state else None,
+        "reason": reason.value if reason else None,
+        "message": redact_text(entry.message) if entry.message else None,
+        "params": redact_dict(params),
+        "values": redact_dict(entry.values),
+    }
 
 
 def _resolved_entry_success(entry: ResolvedEntry) -> bool:
@@ -422,8 +448,9 @@ class Orchestrator:
         self._verbose: bool = False
         self._junitxml: str | None = None
         self._skipped_steps: set[str] = set()
-        self._step_output_path: Path | None = None
+        self._evidence_path: Path | None = None
         self._step_records: dict[str, dict[str, Any]] = {}
+        self._resolved_checks: dict[int, ResolvedEntry] = {}
         self._run_record: dict[str, Any] | None = None
 
     def run(
@@ -436,7 +463,7 @@ class Orchestrator:
         capability: str | None = None,
         verbose: bool = False,
         junitxml: str | None = None,
-        step_output_path: str | None = None,
+        evidence_path: str | None = None,
         run_record: dict[str, Any] | None = None,
     ) -> OrchestratorResult:
         """Run the test lifecycle.
@@ -453,10 +480,10 @@ class Orchestrator:
             capability: Single capability context used to filter validation requirements.
             verbose: Enable verbose output for validations
             junitxml: Path to write JUnit XML report for validations
-            step_output_path: Path to write each step's redacted output, rewritten
+            evidence_path: Path to write each step's and check's redacted evidence, rewritten
                 as steps finish so an interrupted run keeps what already ran
             run_record: What produced the run (redacted command line, config files
-                read), written as ``run`` at the top of the step-output file
+                read), written as ``run`` at the top of the evidence file
 
         Returns:
             OrchestratorResult with phase results
@@ -471,10 +498,10 @@ class Orchestrator:
         self._capability = capability
         self._verbose = verbose
         self._junitxml = junitxml
-        self._step_output_path = Path(step_output_path) if step_output_path else None
+        self._evidence_path = Path(evidence_path) if evidence_path else None
         self._step_records = {}
         self._run_record = run_record
-        self._write_step_outputs()
+        self._write_evidence()
 
         platform = self._detect_platform()
         if not platform:
@@ -606,7 +633,7 @@ class Orchestrator:
             step_phase = (step.phase or "setup").lower()
             self.context.set_step_phase(step.name, step_phase)
 
-        resolved_validations_by_index: dict[int, ResolvedEntry] = {}
+        self._resolved_checks = {}
 
         exclude_labels: list[str] = []
         exclude_tests: list[str] = []
@@ -637,7 +664,7 @@ class Orchestrator:
                 else:
                     record = _step_record(step, phase_name, "not_run", "the run ended before this step finished")
                 self._step_records[step.name] = record
-        self._write_step_outputs()
+        self._write_evidence()
 
         # Per-phase JUnit XML files merge at the end so later phases don't
         # overwrite earlier ones.
@@ -711,8 +738,7 @@ class Orchestrator:
                 phase_entry_indexes = [
                     index
                     for index, entry in enumerate(validation_entries)
-                    if index not in resolved_validations_by_index
-                    and get_entry_phase(entry, step_phases_snapshot) == phase_name
+                    if index not in self._resolved_checks and get_entry_phase(entry, step_phases_snapshot) == phase_name
                 ]
                 phase_entries = [validation_entries[index] for index in phase_entry_indexes]
                 resolved_phase_entries = self._resolve_validation_entries(
@@ -765,7 +791,8 @@ class Orchestrator:
                     for resolved_entry in resolved_phase_entries
                 ]
                 for index, resolved_entry in zip(phase_entry_indexes, terminal_phase_entries, strict=True):
-                    resolved_validations_by_index[index] = resolved_entry
+                    self._resolved_checks[index] = resolved_entry
+                self._write_evidence()
 
                 phase_validations = [_resolved_entry_to_result_dict(entry) for entry in terminal_phase_entries]
 
@@ -780,9 +807,7 @@ class Orchestrator:
                 self._print_step_outputs(phase_steps)
 
             remaining_entries = [
-                (index, entry)
-                for index, entry in enumerate(validation_entries)
-                if index not in resolved_validations_by_index
+                (index, entry) for index, entry in enumerate(validation_entries) if index not in self._resolved_checks
             ]
             if remaining_entries:
                 terminal_remaining = self._resolve_remaining_validation_entries(
@@ -794,7 +819,8 @@ class Orchestrator:
                     config_phases,
                 )
                 for index, resolved_entry in terminal_remaining:
-                    resolved_validations_by_index[index] = resolved_entry
+                    self._resolved_checks[index] = resolved_entry
+                self._write_evidence()
                 if junit_tmpdir:
                     step_phases_for_unexecuted = self.context.get_all_step_phases()
                     unexecuted_by_phase: dict[str, list[ResolvedEntry]] = {}
@@ -824,7 +850,7 @@ class Orchestrator:
             success=overall_success,
             phases=phase_results,
             inventory=self.context.get_accumulated_context().get("steps", {}),
-            validations=[resolved_validations_by_index[index] for index in sorted(resolved_validations_by_index)],
+            validations=[self._resolved_checks[index] for index in sorted(self._resolved_checks)],
         )
 
     def _create_phase_result(
@@ -913,12 +939,12 @@ class Orchestrator:
         )
 
     def _record_step(self, phase_name: str, step: StepConfig, result: StepResult) -> None:
-        """Record a finished step in the step-output file."""
+        """Record a finished step in the evidence file."""
         if step.skip:
             return
         status = "passed" if result.success else "failed"
         self._step_records[step.name] = _step_record(step, phase_name, status, result=result)
-        self._write_step_outputs()
+        self._write_evidence()
 
     def _print_step_outputs(self, steps: list[StepConfig]) -> None:
         """With -v, print the redacted output of each step that ran."""
@@ -939,27 +965,28 @@ class Orchestrator:
             record = self._step_records[step.name]
             if record["status"] == "not_run":
                 record["reason"] = reason
-        self._write_step_outputs()
+        self._write_evidence()
 
-    def _write_step_outputs(self) -> None:
-        """Replace the step-output file with the records gathered so far.
+    def _write_evidence(self) -> None:
+        """Replace the evidence file with the records gathered so far.
 
         A failed write is logged rather than raised: losing the record must not
         stop the run before teardown cleans up cloud resources.
         """
-        if self._step_output_path is None:
+        if self._evidence_path is None:
             return
-        tmp_path = self._step_output_path.with_name(f"{self._step_output_path.name}.tmp")
+        tmp_path = self._evidence_path.with_name(f"{self._evidence_path.name}.tmp")
         try:
-            self._step_output_path.parent.mkdir(parents=True, exist_ok=True)
+            self._evidence_path.parent.mkdir(parents=True, exist_ok=True)
             document: dict[str, Any] = {}
             if self._run_record is not None:
                 document["run"] = self._run_record
             document["steps"] = list(self._step_records.values())
+            document["checks"] = [_check_record(self._resolved_checks[i]) for i in sorted(self._resolved_checks)]
             tmp_path.write_text(json.dumps(document, indent=2))
-            tmp_path.replace(self._step_output_path)
+            tmp_path.replace(self._evidence_path)
         except OSError as e:
-            logger.warning(f"Failed to write step outputs to {self._step_output_path}: {e}")
+            logger.warning(f"Failed to write evidence to {self._evidence_path}: {e}")
 
     def _resolve_validation_entries(
         self,

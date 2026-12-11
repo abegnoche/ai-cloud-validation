@@ -141,6 +141,7 @@ class ResolvedEntry:
     message: str = ""
     duration_seconds: float = 0.0
     subtest_summary: SubtestSummary = field(default_factory=SubtestSummary)
+    values: dict[str, Any] = field(default_factory=dict)
 
     @property
     def is_ready(self) -> bool:

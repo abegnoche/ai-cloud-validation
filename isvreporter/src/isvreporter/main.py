@@ -244,11 +244,11 @@ def update(
             help="Path to the execution catalog artifact whose identity should be reported",
         ),
     ] = None,
-    step_outputs: Annotated[
+    evidence: Annotated[
         Path | None,
         typer.Option(
-            "--step-outputs",
-            help="Path to the step-output file (junit-validation-steps.json) with the values behind the results",
+            "--evidence",
+            help="Path to the evidence file (junit-validation-evidence.json) with the values behind the results",
         ),
     ] = None,
 ) -> None:
@@ -260,7 +260,7 @@ def update(
 
         isvctl report update --lab-id 3 --status FAILED \\
             --log-file pytest-output.log --junit-xml junit-validation.xml \\
-            --step-outputs junit-validation-steps.json
+            --evidence junit-validation-evidence.json
     """
     endpoint, ssa_issuer, client_id, client_secret = _get_credentials()
 
@@ -336,15 +336,15 @@ def update(
         except Exception as e:
             typer.echo(f"Warning: Failed to read test catalog: {e}", err=True)
 
-    step_outputs_document = None
-    if step_outputs:
+    evidence_document = None
+    if evidence:
         try:
-            typer.echo(f"Reading step outputs: {step_outputs}")
-            step_outputs_document = json.loads(step_outputs.read_text())
+            typer.echo(f"Reading evidence: {evidence}")
+            evidence_document = json.loads(evidence.read_text())
         except FileNotFoundError:
-            typer.echo(f"Warning: Step outputs file not found: {step_outputs}", err=True)
+            typer.echo(f"Warning: Evidence file not found: {evidence}", err=True)
         except Exception as e:
-            typer.echo(f"Warning: Failed to read step outputs: {e}", err=True)
+            typer.echo(f"Warning: Failed to read evidence: {e}", err=True)
 
     # Update test run with status and log
     update_test_run(
@@ -360,7 +360,7 @@ def update(
         isv_test_version=identity.isv_test_version,
         isv_test_catalog_digest=identity.catalog_digest,
         isv_test_build_ref=identity.build_ref,
-        step_outputs=step_outputs_document,
+        evidence=evidence_document,
     )
 
     # Raised only now, so the exit code still reports the upload failure while

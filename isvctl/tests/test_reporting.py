@@ -213,7 +213,7 @@ class TestUpdateTestRun:
         "isvctl.reporting.get_environment_config", return_value=("https://api.example.com", "https://ssa.example.com")
     )
     @patch("isvctl.reporting.check_upload_credentials", return_value=(True, "client-id", "client-secret"))
-    def test_step_outputs_file_is_uploaded_redacted(
+    def test_evidence_file_is_uploaded_redacted(
         self,
         _mock_credentials: MagicMock,
         _mock_environment: MagicMock,
@@ -221,9 +221,9 @@ class TestUpdateTestRun:
         mock_update_run: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """The step-output file is read, redacted again, and sent with the run update."""
-        step_file = tmp_path / "junit-validation-steps.json"
-        step_file.write_text(
+        """The evidence file is read, redacted again, and sent with the run update."""
+        evidence_file = tmp_path / "junit-validation-evidence.json"
+        evidence_file.write_text(
             json.dumps({"steps": [{"name": "create_user", "output": {"retries": 3, "password": "hunter2"}}]})
         )
 
@@ -232,10 +232,10 @@ class TestUpdateTestRun:
             test_run_id="run-123",
             success=True,
             start_time="2026-07-24T12:00:00Z",
-            step_outputs_file=step_file,
+            evidence_file=evidence_file,
         )
 
-        sent = mock_update_run.call_args.kwargs["step_outputs"]
+        sent = mock_update_run.call_args.kwargs["evidence"]
         assert sent == {"steps": [{"name": "create_user", "output": {"retries": 3, "password": "***"}}]}
 
     def test_envelope_fixture_matches_the_real_catalog_document(self) -> None:

@@ -201,7 +201,7 @@ def update_test_run(
     log_content: str | None = None,
     isv_software_version: str | None = None,
     catalog_document: dict[str, Any] | None = None,
-    step_outputs_file: Path | None = None,
+    evidence_file: Path | None = None,
 ) -> bool:
     """Update a test run in ISV Lab Service.
 
@@ -215,7 +215,7 @@ def update_test_run(
         log_content: Direct log content string (optional, alternative to log_file)
         isv_software_version: ISV software stack version (opaque string from ISV)
         catalog_document: Catalog identity artifact produced by the executing build (optional)
-        step_outputs_file: Path to the run's step-output JSON file (optional)
+        evidence_file: Path to the run's evidence JSON file (optional)
 
     Returns:
         True if successful, False otherwise
@@ -258,12 +258,12 @@ def update_test_run(
         log_output = log_output.replace("\x00", "")
         log_output = redact_text(log_output)
 
-    step_outputs = None
-    if step_outputs_file and step_outputs_file.exists():
+    evidence = None
+    if evidence_file and evidence_file.exists():
         try:
-            step_outputs = redact_dict(json.loads(step_outputs_file.read_text()))
+            evidence = redact_dict(json.loads(evidence_file.read_text()))
         except (OSError, json.JSONDecodeError) as e:
-            logger.warning(f"Failed to read step outputs: {e}")
+            logger.warning(f"Failed to read evidence: {e}")
 
     # An artifact may have crossed machines in a remote or split flow, so the
     # executing build's own record of what it was wins over this reporter's
@@ -305,7 +305,7 @@ def update_test_run(
             isv_test_version=isv_test_version,
             isv_test_catalog_digest=identity.catalog_digest,
             isv_test_build_ref=identity.build_ref,
-            step_outputs=step_outputs,
+            evidence=evidence,
         )
         return True
     except SystemExit:
